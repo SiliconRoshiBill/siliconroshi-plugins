@@ -41,13 +41,14 @@ test('wait: nothing is sent to SRlink; the post is kept here with its platforms'
   assert.deepEqual(waiting.out(), []);                      /* not due before its time */
 });
 
-test('a review is a schedule whose time is now: due at once, repeated every 5 minutes', () => {
+test('a review is a schedule whose time is now: due at once, then at doubling, uneven waits', () => {
   reset();
   const r = srlink.wait({ title: 'MV in 100 minutes', links: [{ platform: 'rednote', url: 'pending' }], review: true });
   const [item] = waiting.out();
   assert.equal(item.id, r.waiting);
-  assert.equal(waiting.everyMs(item), 5 * 60_000);
-  assert.equal(waiting.everyMs({ review: false }), HOUR);
+  assert.deepEqual([0, 1, 2, 3, 4, 9].map((n) => waiting.delayMs(n, 0.5) / 60_000), [5, 10, 20, 40, 60, 60]);
+  assert.equal(waiting.delayMs(0, 0), 4 * 60_000);                     /* 20% early ... */
+  assert.equal(waiting.delayMs(9, 1), 72 * 60_000);                    /* ... to 20% late */
   const text = due.steps(item, 'xiaohongshu', {}, (t) => t);
   assert.match(text, /Note Management/);
   assert.match(text, /审核中.*do nothing/);
@@ -55,13 +56,20 @@ test('a review is a schedule whose time is now: due at once, repeated every 5 mi
   assert.match(text, new RegExp(`due --missing ${item.id}`));
 });
 
-test('hook: a post under review is mentioned now and not again within 5 minutes', async () => {
+test('hook: a post under review is mentioned once per look; a look moves the next one out', async () => {
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ token: 't', autoShare: true }));
   fs.writeFileSync(path.join(home, 'due.json'), JSON.stringify({ checked_at: new Date().toISOString(), due: [] }));
   const first = await handle(event);
   assert.match(first, /w\d+ "MV in 100 minutes" on xiaohongshu \(under review since/);
   assert.match(first, /due --steps/);
   assert.equal(await handle(event), null);
+  const [item] = waiting.toCheck();
+  const next = Date.parse(waiting.checked(item.id).next_check);
+  assert.ok(next - Date.now() >= 4 * 60_000 - 1000 && next - Date.now() <= 6 * 60_000);
+  assert.deepEqual(waiting.toCheck(), []);                             /* not before its next look */
+  assert.equal(waiting.toCheck(next + 1).length, 1);
+  const later = Date.parse(waiting.checked(item.id, next).next_check) - next;
+  assert.ok(later >= 8 * 60_000 && later <= 12 * 60_000);              /* doubled */
 });
 
 test('reschedule and cancel work on the waiting list', async () => {

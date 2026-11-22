@@ -14,8 +14,8 @@
 //  LinkedIn and X post ids carry their publish time, so the page
 //  script below lists the user's posts with exact times; the AI
 //  picks the one whose text matches the summary, nearest the
-//  scheduled time. Not found: nothing is marked; the next hour
-//  looks again, and the server stops listing it after 3 days
+//  scheduled time. Not found: nothing is marked; a later look
+//  tries again (the wait doubles, up to about an hour), and the server stops listing it after 3 days
 //  (owner, 2026-11-19).
 // ============================================================
 
@@ -82,7 +82,7 @@ function reviewSteps(p, platform, localTime) {
   return [
     `${p.id} "${p.title}" on ${platform}, under review since ${localTime(p.publish_at)}`,
     `1. Open ${REVIEW_LIST[platform] || `the user's own post list on ${platform}`} in the user's own Chrome and find this post.`,
-    '2. Still under review (审核中): do nothing and mark nothing. It is checked again in 5 minutes.',
+    '2. Still under review (审核中): do nothing and mark nothing. It is looked for again later (the wait doubles each time, up to about an hour).',
     `3. Passed and open to everyone: copy its share link (Rednote: open the note, click the share arrow, click Copy Link, read it with node "${CLI}" clipboard), then node "${CLI}" share --into ${p.id} --publish-at <when it went public> --link ${platform}=<url>`,
     `4. Rejected or taken down: tell the user in one line, then node "${CLI}" due --missing ${p.id}`,
   ].join('\n');
@@ -102,7 +102,7 @@ function steps(p, platform, handles, localTime) {
     `2. ${find}`,
     `3. Found: node "${CLI}" share --into ${p.id} --title "${p.title.replace(/"/g, '\\"')}" --publish-at <its "at"> --link ${platform}=<url>`,
     `4. Not out yet: open the scheduled posts (${SCHEDULED[platform] || `the ${platform} scheduled-posts list`}). Still scheduled for a new time: node "${CLI}" reschedule ${p.id} --publish-at <that time>`,
-    `5. Not found anywhere: do nothing and mark nothing. It is looked for again next hour, and it drops off by itself after 3 days. Only if the user says they cancelled it: node "${CLI}" due --missing ${p.id}`,
+    `5. Not found anywhere: do nothing and mark nothing. It is looked for again later, and it drops off by itself after 3 days. Only if the user says they cancelled it: node "${CLI}" due --missing ${p.id}`,
   ].join('\n');
 }
 

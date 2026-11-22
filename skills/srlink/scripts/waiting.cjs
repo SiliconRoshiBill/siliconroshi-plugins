@@ -13,8 +13,11 @@
 //    card id once the first link is registered }] }
 //
 //  A review is the same thing as a schedule whose time is "now":
-//  both are looked for from publish_at on. Only the repeat differs
-//  (REVIEW_EVERY_MS against DUE_EVERY_MS).
+//  both are looked for from publish_at on, with the same pacing.
+//  Each look that finds nothing doubles the wait (about 5, 10, 20,
+//  40 minutes, then about an hour), and every wait is off by a
+//  random part, so no check lands on a fixed minute or on the hour
+//  (owner, 2026-11-22). Items carry { checks, next_check }.
 // ============================================================
 
 const fs = require('fs');
@@ -24,11 +27,13 @@ const path = require('path');
 const DIR = process.env.SRLINK_HOME || path.join(os.homedir(), '.srlink');
 const FILE = path.join(DIR, 'waiting.json');
 const KEEP_MS = 3 * 86400_000;            /* looked for during 3 days, then dropped */
-const REVIEW_EVERY_MS = 5 * 60_000;
-const DUE_EVERY_MS = 60 * 60_000;
+const FIRST_MS = 5 * 60_000;
+const MAX_MS = 60 * 60_000;
 
 const isLocal = (id) => /^w\d+$/.test(String(id));
-const everyMs = (p) => (p.review ? REVIEW_EVERY_MS : DUE_EVERY_MS);
+/* Wait after the Nth look that found nothing: doubles up to about
+ * an hour, 20% shorter to 20% longer at random. */
+const delayMs = (checks, rnd = Math.random()) => Math.round(Math.min(FIRST_MS * 2 ** checks, MAX_MS) * (0.8 + 0.4 * rnd));
 
 /* ------------------------------------------------------------
  *  The file
@@ -94,5 +99,12 @@ function remove(id) {
 const out = (now = Date.now()) => items(now).filter((p) => Date.parse(p.publish_at) <= now);
 const upcoming = (now = Date.now()) => items(now).filter((p) => Date.parse(p.publish_at) > now);
 const needsBrowser = (p) => p.platforms.length > 0;
+const toCheck = (now = Date.now()) => out(now).filter((p) => !p.next_check || Date.parse(p.next_check) <= now);
 
-module.exports = { FILE, isLocal, everyMs, add, get, update, remove, items, out, upcoming, needsBrowser, REVIEW_EVERY_MS, DUE_EVERY_MS };
+/* It was just looked for: the next look is later than the last one. */
+function checked(id, now = Date.now()) {
+  const checks = get(id).checks || 0;
+  return update(id, { checks: checks + 1, next_check: new Date(now + delayMs(checks)).toISOString() });
+}
+
+module.exports = { FILE, isLocal, delayMs, add, get, update, remove, items, out, upcoming, needsBrowser, toCheck, checked, FIRST_MS, MAX_MS };

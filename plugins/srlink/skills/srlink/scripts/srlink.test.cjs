@@ -80,5 +80,5 @@ test('a scheduled share tells the AI the waiting id and the reschedule line', ()
   assert.match(hint, /srlink share --into w6/);
   assert.match(hint, /srlink reschedule w6 --publish-at/);
   assert.match(hint, /srlink due --missing w6/);
-  assert.match(waitingHint({ id: 'w7', review: true }), /checked every 5 minutes/);
+  assert.match(waitingHint({ id: 'w7', review: true }), /twice as long each time, up to about an hour/);
 });

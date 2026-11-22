@@ -233,7 +233,7 @@ const inFuture = (t) => Boolean(t) && Date.parse(toAbsoluteISO(t)) > Date.now();
 const notOutYet = ({ links, publishAt, review }) => Boolean(review) || links.some(isPending) || inFuture(publishAt);
 
 const waitingHint = (p) => `${p.id} waits on this machine, not on SRlink, until it is out` +
-  `${p.review ? ' (under review: checked every 5 minutes)' : ''}. ` +
+  `${p.review ? ' (under review: looked for again after about 5 minutes, then twice as long each time, up to about an hour)' : ''}. ` +
   `Out: srlink share --into ${p.id} --link <platform>=<url>. Time changed: srlink reschedule ${p.id} --publish-at <new time>. ` +
   `Cancelled or rejected: srlink due --missing ${p.id}. If the user schedules posts with their own skill, suggest adding that line to it once.`;
 
@@ -311,6 +311,15 @@ async function cancel(id) {
   return `#${id} is cancelled and removed from SRlink. Tell the user in one line.`;
 }
 
+/* These were just handed out to be looked for: each waits longer
+ * before its next look (waiting.cjs), and the AI is told when. */
+function nextLook(items) {
+  const local = items.filter((p) => waiting.isLocal(p.id)).map((p) => waiting.checked(p.id));
+  if (!local.length) return '';
+  const soonest = local.map((p) => p.next_check).sort()[0];
+  return `\n\nStill waiting after this: look again at ${localTime(soonest)} (${soonest}), not before. If this AI has a scheduler, set one wake-up for that time to run srlink due --steps again; otherwise the hook brings it up then.`;
+}
+
 /* due | due --steps | due --upcoming | due --missing <id> (due.cjs) */
 async function dueCommand(f) {
   const list = require('./due.cjs');
@@ -319,7 +328,7 @@ async function dueCommand(f) {
   const items = f.upcoming
     ? [...await upcoming().catch(() => []), ...waiting.upcoming()]
     : [...(await due().catch(() => ({ due: [] }))).due, ...waiting.out()];
-  if (f.steps) return list.allSteps(items, await handlesCached().catch(() => ({})), localTime);
+  if (f.steps) return list.allSteps(items, await handlesCached().catch(() => ({})), localTime) + nextLook(items);
   return JSON.stringify(items.map((p) => ({ ...p, publish_at_local: localTime(p.publish_at) })), null, 2);
 }
 

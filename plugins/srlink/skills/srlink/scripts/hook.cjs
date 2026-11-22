@@ -174,7 +174,7 @@ function detectPublished(toolName, inputText, outputText) {
 }
 
 const FIND_LINK = {
-  rednote: (cli) => `open Note Management in the creator center; if the new note is still marked under review (审核中), do not look for a link: run node "${cli}" share --title "<title>" --summary "<3-5 sentences>" --link rednote=pending --review, tell the user it waits for the review, and stop (it is checked every 5 minutes); otherwise open the new note, click the share arrow, click Copy Link, and read it with \`node "${cli}" clipboard\` (a URL with xsec_token).`,
+  rednote: (cli) => `open Note Management in the creator center; if the new note is still marked under review (审核中), do not look for a link: run node "${cli}" share --title "<title>" --summary "<3-5 sentences>" --link rednote=pending --review, tell the user it waits for the review, and stop (it is looked for again later, at growing intervals); otherwise open the new note, click the share arrow, click Copy Link, and read it with \`node "${cli}" clipboard\` (a URL with xsec_token).`,
   linkedin: () => 'click "View post" in the confirmation, or open the newest post on the user\'s Recent activity page, and copy its URL from the address bar (.../feed/update/urn:li:...).',
   x: () => 'open the newest post on the user\'s profile on x.com and copy its link (.../status/<id>).',
 };
@@ -209,13 +209,15 @@ const shareNote = (r, s, url) => SHARE_OUTCOME[outcomeOf(r)](s, url, r);
 
 /* ------------------------------------------------------------
  *  Waiting posts that should be out by now (waiting.cjs): a
- *  scheduled post is mentioned at most once an hour, a post under
- *  review every 5 minutes, so whichever session runs next finds
+ *  post is mentioned once each time its next look comes up (the
+ *  wait doubles up to about an hour, at random offsets:
+ *  waiting.cjs), so whichever session runs next finds
  *  the link in the browser and registers it (due.cjs). Cards an
  *  older SRlink left pending on the server are fetched at most
  *  every DUE_REFRESH_MS and handled the same way.
  * ------------------------------------------------------------ */
 const DUE_REFRESH_MS = 30 * 60_000;
+const DUE_REPEAT_MS = 60 * 60_000;
 const waiting = require('./waiting.cjs');
 
 async function dueNote(srlink, seen) {
@@ -223,8 +225,8 @@ async function dueNote(srlink, seen) {
   try { d = JSON.parse(fs.readFileSync(srlink.DUE_FILE, 'utf8')); } catch { /* none yet */ }
   if (!d || Date.now() - Date.parse(d.checked_at) > DUE_REFRESH_MS) d = await srlink.due().catch(() => d);
   await srlink.flushWaiting().catch(() => null);
-  const key = (p) => `due:${p.id}:${Math.floor(Date.now() / waiting.everyMs(p))}`;
-  const items = [...(d?.due || []), ...waiting.out()].filter((p) => !seen.includes(key(p)));
+  const key = (p) => `due:${p.id}:${waiting.isLocal(p.id) ? p.next_check || 'first' : Math.floor(Date.now() / DUE_REPEAT_MS)}`;
+  const items = [...(d?.due || []), ...waiting.toCheck()].filter((p) => !seen.includes(key(p)));
   if (!items.length) return null;
   saveSeen(srlink.DIR, [...seen, ...items.map(key)]);
   return dueList.hookNote(items, srlink.localTime);
