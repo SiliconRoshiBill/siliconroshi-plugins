@@ -73,10 +73,12 @@ test('mark liked: answered locally, nothing sent to the server', async () => {
   assert.deepEqual(await mark(7, 'liked', true), { ok: true, ignored: LIKES_OFF });
 });
 
-test('a scheduled share tells the AI the card id and the reschedule line', () => {
-  const { pendingHint } = require('./srlink.cjs');
-  const hint = pendingHint(96);
-  assert.match(hint, /Card #96/);
-  assert.match(hint, /srlink reschedule 96 --publish-at/);
-  assert.match(hint, /srlink due --missing 96/);
+test('a scheduled share tells the AI the waiting id and the reschedule line', () => {
+  const { waitingHint } = require('./srlink.cjs');
+  const hint = waitingHint({ id: 'w6', review: false });
+  assert.match(hint, /w6 waits on this machine, not on SRlink/);
+  assert.match(hint, /srlink share --into w6/);
+  assert.match(hint, /srlink reschedule w6 --publish-at/);
+  assert.match(hint, /srlink due --missing w6/);
+  assert.match(waitingHint({ id: 'w7', review: true }), /checked every 5 minutes/);
 });

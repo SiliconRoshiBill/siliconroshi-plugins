@@ -1,13 +1,15 @@
 // ============================================================
-//  due.cjs -- scheduled posts that went out with their link still
-//  pending (LinkedIn, X, Rednote ...), filled from the user's own
-//  browser without asking them (owner, 2026-11-19).
+//  due.cjs -- waiting posts that should be out by now: a scheduled
+//  post whose time has passed, or a post under the platform's review
+//  (waiting.cjs; LinkedIn, X, Rednote ...). Their link is found in
+//  the user's own browser without asking them (owner, 2026-11-19),
+//  and only then are they registered on SRlink (owner, 2026-11-22).
 //
 //    node srlink.cjs due                 the list, as JSON
 //    node srlink.cjs due --steps         what the AI does for each one
 //    node srlink.cjs due --upcoming      scheduled ones not out yet (ids)
-//    node srlink.cjs due --missing <id>  the user cancelled it: the card
-//                                        is deleted on SRlink
+//    node srlink.cjs due --missing <id>  the user cancelled it (or the
+//                                        platform rejected it): it stops waiting
 //
 //  LinkedIn and X post ids carry their publish time, so the page
 //  script below lists the user's posts with exact times; the AI
@@ -20,6 +22,7 @@
 const path = require('path');
 
 const CLI = path.join(__dirname, 'srlink.cjs');
+const tag = (p) => (/^w/.test(String(p.id)) ? p.id : `#${p.id}`);   /* w3 waits here; #91 is an older card on SRlink */
 const BEFORE_MS = 2 * 86400_000;         /* it may go out early, even a day or two */
 
 /* ------------------------------------------------------------
@@ -70,14 +73,30 @@ function timeWindow(publishAt, now = Date.now()) {
   return [new Date(t - BEFORE_MS).toISOString(), new Date(now).toISOString()];
 }
 
+/* Under review: the platform's own post list says whether it passed. */
+const REVIEW_LIST = {
+  xiaohongshu: 'Note Management in the Rednote creator center (creator.rednote.com or creator.xiaohongshu.com)',
+};
+
+function reviewSteps(p, platform, localTime) {
+  return [
+    `${p.id} "${p.title}" on ${platform}, under review since ${localTime(p.publish_at)}`,
+    `1. Open ${REVIEW_LIST[platform] || `the user's own post list on ${platform}`} in the user's own Chrome and find this post.`,
+    '2. Still under review (审核中): do nothing and mark nothing. It is checked again in 5 minutes.',
+    `3. Passed and open to everyone: copy its share link (Rednote: open the note, click the share arrow, click Copy Link, read it with node "${CLI}" clipboard), then node "${CLI}" share --into ${p.id} --publish-at <when it went public> --link ${platform}=<url>`,
+    `4. Rejected or taken down: tell the user in one line, then node "${CLI}" due --missing ${p.id}`,
+  ].join('\n');
+}
+
 function steps(p, platform, handles, localTime) {
+  if (p.review) return reviewSteps(p, platform, localTime);
   const url = PROFILE[platform]?.(handles?.[platform]);
   const [from, to] = timeWindow(p.publish_at);
   const find = SCRIPT[platform]
     ? `Run this in the page (javascript tool); it lists the user's posts with their real publish times:\n${SCRIPT[platform].replace(/^/gm, '     ')}\n   Pick the one with "at" between ${from} and ${to} whose text matches the summary (it may have been edited); if several match, the one nearest the scheduled time.`
     : `Find the user's post published between ${from} and ${to} whose text matches the summary (nearest the scheduled time if several), and copy its link and publish time.`;
   return [
-    `#${p.id} "${p.title}" on ${platform}, due ${localTime(p.publish_at)}`,
+    `${tag(p)} "${p.title}" on ${platform}, due ${localTime(p.publish_at)}`,
     `   Summary: ${p.summary || '(none, match the title)'}`,
     `1. Open ${url || `the user's ${platform} profile`} in the user's own Chrome and let the posts load.`,
     `2. ${find}`,
@@ -88,7 +107,7 @@ function steps(p, platform, handles, localTime) {
 }
 
 function allSteps(items, handles, localTime) {
-  if (!items.length) return 'Nothing is waiting for a link.';
+  if (!items.length) return 'Nothing is waiting to be registered.';
   const body = items.flatMap((p) => p.platforms.map((pl) => steps(p, pl, handles, localTime)));
   return ['Do these now in the user\'s Chrome, without asking the user first. Report each result in one line.', ...body].join('\n\n');
 }
@@ -97,10 +116,10 @@ function allSteps(items, handles, localTime) {
  *  Hook note: short, points at --steps
  * ------------------------------------------------------------ */
 function hookNote(items, localTime) {
-  const list = items.map((p) => `#${p.id} "${p.title}" on ${p.platforms.join(', ')} (scheduled ${localTime(p.publish_at)})`).join('; ');
-  return `SRlink: scheduled time passed but no link on SRlink yet: ${list}. ` +
-    `Fill them now from the user's own browser, without asking the user: run node "${CLI}" due --steps and follow it. ` +
+  const list = items.map((p) => `${tag(p)} "${p.title}" on ${p.platforms.join(', ')} (${p.review ? 'under review since' : 'scheduled'} ${localTime(p.publish_at)})`).join('; ');
+  return `SRlink: these posts should be out by now and are not on SRlink yet: ${list}. ` +
+    `Check them now in the user's own browser, without asking the user: run node "${CLI}" due --steps and follow it. ` +
     'Only if no browser tool can be used here, tell the user in one line.';
 }
 
-module.exports = { PROFILE, SCRIPT, SCHEDULED, timeWindow, steps, allSteps, hookNote };
+module.exports = { PROFILE, SCRIPT, SCHEDULED, timeWindow, steps, reviewSteps, allSteps, hookNote };

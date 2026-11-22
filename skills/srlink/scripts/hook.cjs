@@ -162,9 +162,9 @@ function detectScheduled(toolName, inputText, outputText) {
 }
 
 function scheduledNote(p, cli) {
-  return `SRlink: the page says the user just scheduled (or rescheduled) a post on ${p.platform}. It has no link until it goes out, so keep its card now. ` +
-    `No SRlink card for it yet: node "${cli}" share --title "<title>" --summary "<3-5 sentences from the post's own text>" --publish-at <the scheduled time> --link ${p.platform}=pending, and keep the card id from the reply. ` +
-    `Already has one (node "${cli}" due --upcoming) and the time changed: node "${cli}" reschedule <id> --publish-at <new time>. Tell the user in one line.`;
+  return `SRlink: the page says the user just scheduled (or rescheduled) a post on ${p.platform}. A scheduled post is not registered on SRlink; it waits on this machine until it is out. ` +
+    `Not waiting yet: node "${cli}" share --title "<title>" --summary "<3-5 sentences from the post's own text>" --publish-at <the scheduled time> --link ${p.platform}=pending, and keep the waiting id (w<N>) from the reply. ` +
+    `Already waiting (node "${cli}" due --upcoming) and the time changed: node "${cli}" reschedule <id> --publish-at <new time>. Tell the user in one line.`;
 }
 const PUBLISH_QUIET_MS = 10 * 60 * 1000;
 
@@ -174,7 +174,7 @@ function detectPublished(toolName, inputText, outputText) {
 }
 
 const FIND_LINK = {
-  rednote: (cli) => `open Note Management in the creator center, open the new note, click the share arrow, click Copy Link, and read it with \`node "${cli}" clipboard\` (a URL with xsec_token).`,
+  rednote: (cli) => `open Note Management in the creator center; if the new note is still marked under review (审核中), do not look for a link: run node "${cli}" share --title "<title>" --summary "<3-5 sentences>" --link rednote=pending --review, tell the user it waits for the review, and stop (it is checked every 5 minutes); otherwise open the new note, click the share arrow, click Copy Link, and read it with \`node "${cli}" clipboard\` (a URL with xsec_token).`,
   linkedin: () => 'click "View post" in the confirmation, or open the newest post on the user\'s Recent activity page, and copy its URL from the address bar (.../feed/update/urn:li:...).',
   x: () => 'open the newest post on the user\'s profile on x.com and copy its link (.../status/<id>).',
 };
@@ -184,7 +184,7 @@ function publishedNote(p, cli) {
     ? `It was published through the browser, so get the link yourself now: ${FIND_LINK[p.platform](cli)} If you cannot find it, ask the user for the link.`
     : 'Ask the user for the post\'s link.';
   return `SRlink: the page says the user just published on ${p.platform}, but no post link was seen. ${get} ` +
-    `Then register it: node "${cli}" share --title "<the title just published>" --summary "<3-5 sentences from the post's own text>" --publish-at <when it went public> --link ${p.platform}=<url>, and tell the user in one line.`;
+    `Register only a post that can already be opened (past the platform's review). Then register it: node "${cli}" share --title "<the title just published>" --summary "<3-5 sentences from the post's own text>" --publish-at <when it went public> --link ${p.platform}=<url>, and tell the user in one line.`;
 }
 
 const seenFile = (dir) => path.join(dir, 'seen.json');
@@ -208,23 +208,25 @@ const outcomeOf = (r) => (r.existing ? (r.deleted ? 'deleted' : 'existing') : r.
 const shareNote = (r, s, url) => SHARE_OUTCOME[outcomeOf(r)](s, url, r);
 
 /* ------------------------------------------------------------
- *  Scheduled posts that went out with a link still pending
- *  (owner, 2026-11-17). The list is fetched at most every
- *  DUE_REFRESH_MS; each post is mentioned at most once an hour, so
- *  whichever session runs next fills the link from the browser
- *  (due.cjs, 2026-11-19). Posts marked --missing are left out.
+ *  Waiting posts that should be out by now (waiting.cjs): a
+ *  scheduled post is mentioned at most once an hour, a post under
+ *  review every 5 minutes, so whichever session runs next finds
+ *  the link in the browser and registers it (due.cjs). Cards an
+ *  older SRlink left pending on the server are fetched at most
+ *  every DUE_REFRESH_MS and handled the same way.
  * ------------------------------------------------------------ */
 const DUE_REFRESH_MS = 30 * 60_000;
-const DUE_REPEAT_MS = 60 * 60_000;
+const waiting = require('./waiting.cjs');
 
 async function dueNote(srlink, seen) {
   let d = null;
   try { d = JSON.parse(fs.readFileSync(srlink.DUE_FILE, 'utf8')); } catch { /* none yet */ }
   if (!d || Date.now() - Date.parse(d.checked_at) > DUE_REFRESH_MS) d = await srlink.due().catch(() => d);
-  const slot = Math.floor(Date.now() / DUE_REPEAT_MS);
-  const items = (d?.due || []).filter((p) => !seen.includes(`due:${p.id}:${slot}`));
+  await srlink.flushWaiting().catch(() => null);
+  const key = (p) => `due:${p.id}:${Math.floor(Date.now() / waiting.everyMs(p))}`;
+  const items = [...(d?.due || []), ...waiting.out()].filter((p) => !seen.includes(key(p)));
   if (!items.length) return null;
-  saveSeen(srlink.DIR, [...seen, ...items.map((p) => `due:${p.id}:${slot}`)]);
+  saveSeen(srlink.DIR, [...seen, ...items.map(key)]);
   return dueList.hookNote(items, srlink.localTime);
 }
 
