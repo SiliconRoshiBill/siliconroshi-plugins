@@ -453,6 +453,7 @@ async function main() {
     return console.log(JSON.stringify(posts, null, 2));
   }
   if (cmd === 'handles') return console.log(JSON.stringify(await handles(f)));
+  if (cmd === 'intro') return console.log(JSON.stringify(await require('./intro.cjs').run(module.exports, f)));
   if (cmd === 'observed') return console.log(JSON.stringify(await observed(f.url, f.platform, f.comment)));
   if (cmd === 'mark') return console.log(JSON.stringify(await mark(f._[0], f._[1], f.off !== true, typeof f.text === 'string' ? f.text : undefined)));
   if (cmd === 'sync') return require('./sync.cjs').run(rest);
@@ -464,7 +465,7 @@ async function main() {
   if (cmd === 'clipboard') return console.log(clipboard());
   if (cmd === 'setup' || cmd === 'update') return console.log(require('./install.cjs').run([cmd]));
   if (cmd === 'skill') return console.log(require('./install.cjs').run(rest));
-  throw new Error('usage: srlink.cjs login | logout | status | share | due | reschedule | feed | mine | handles | observed | mark | auto-share | upgrade | auto-upgrade | sync | schedule | scan | match | claim | log | clipboard | setup | update | skill');
+  throw new Error('usage: srlink.cjs login | logout | status | share | due | reschedule | feed | mine | handles | intro | observed | mark | auto-share | upgrade | auto-upgrade | sync | schedule | scan | match | claim | log | clipboard | setup | update | skill');
 }
 
 module.exports = { api, authed, share, due, wait, shareWaiting, flushWaiting, notOutYet, waitingHint, DUE_FILE, feed, known, handles, handlesCached, platformKey, loadConfig, saveConfig, DIR, toISO, localTime, toAbsoluteISO, commentItems, flags, mark, LIKES_OFF };

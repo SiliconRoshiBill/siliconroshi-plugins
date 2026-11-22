@@ -5,6 +5,8 @@
 //    - feed comments on the user's posts whose writer has no handle
 //      there yet: find who wrote it under the post, then claim.
 //  At most one reminder every 6 hours, at most 10 items of each.
+//  Once a week it also asks for a fresh draft of a creator's intro
+//  (intro.cjs).
 //  Also turns the background check on for a logged-in user who never
 //  had it (sync.cjs ensureScheduled), refreshes the skill copy other
 //  AIs link to (install.cjs), and once a day looks for a newer SRlink
@@ -31,7 +33,8 @@ async function note() {
   const upgrade = await require('./upgrade.cjs').check(srlink).catch(() => null);
   if (!loadConfig().token) return upgrade;
   const scheduled = require('./sync.cjs').ensureScheduled();
-  const lines = [...(upgrade ? [upgrade] : []), ...(scheduled ? [`SRlink: ${scheduled} Tell the user in one line.`] : []), ...await reminders()];
+  const intro = await require('./intro.cjs').reminder(srlink, path.join(__dirname, 'srlink.cjs')).catch(() => []);
+  const lines = [...(upgrade ? [upgrade] : []), ...(scheduled ? [`SRlink: ${scheduled} Tell the user in one line.`] : []), ...await reminders(), ...intro];
   return lines.length ? lines.join('\n') : null;
 }
 
