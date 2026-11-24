@@ -29,7 +29,7 @@
 //    node srlink.cjs handles [--rednote NAME --youtube @NAME --linkedin NAME --x NAME --tiktok @NAME --instagram NAME --reddit u/NAME]
 //    node srlink.cjs observed --url URL --platform P [--comment HANDLE[@ISO] ...]
 //    node srlink.cjs mark <postId> commented|skipped [--off] [--text "the comment"]
-//    node srlink.cjs sync                        register my new YouTube videos now
+//    node srlink.cjs sync                        sync everything now; lists what is left for the browser
 //    node srlink.cjs schedule on [H]|off|status  ...and every H hours (1-24) here
 //    node srlink.cjs scan [on|off]
 //                                                my posts found in my Claude sessions
@@ -314,7 +314,8 @@ async function cancel(id) {
 /* These were just handed out to be looked for: each waits longer
  * before its next look (waiting.cjs), and the AI is told when. */
 function nextLook(items) {
-  const local = items.filter((p) => waiting.isLocal(p.id)).map((p) => waiting.checked(p.id));
+  const ready = new Set(waiting.toCheck().map((p) => p.id));   /* the hook already pushed the others back */
+  const local = items.filter((p) => waiting.isLocal(p.id)).map((p) => (ready.has(p.id) ? waiting.checked(p.id) : p));
   if (!local.length) return '';
   const soonest = local.map((p) => p.next_check).sort()[0];
   return `\n\nStill waiting after this: look again at ${localTime(soonest)} (${soonest}), not before. If this AI has a scheduler, set one wake-up for that time to run srlink due --steps again; otherwise the hook brings it up then.`;
@@ -468,7 +469,7 @@ async function main() {
   throw new Error('usage: srlink.cjs login | logout | status | share | due | reschedule | feed | mine | handles | intro | observed | mark | auto-share | upgrade | auto-upgrade | sync | schedule | scan | match | claim | log | clipboard | setup | update | skill');
 }
 
-module.exports = { api, authed, share, due, wait, shareWaiting, flushWaiting, notOutYet, waitingHint, DUE_FILE, feed, known, handles, handlesCached, platformKey, loadConfig, saveConfig, DIR, toISO, localTime, toAbsoluteISO, commentItems, flags, mark, LIKES_OFF };
+module.exports = { api, authed, share, due, dueCommand, nextLook, wait, shareWaiting, flushWaiting, notOutYet, waitingHint, DUE_FILE, feed, known, handles, handlesCached, platformKey, loadConfig, saveConfig, DIR, toISO, localTime, toAbsoluteISO, commentItems, flags, mark, LIKES_OFF };
 
 if (require.main === module) {
   main().catch((err) => {

@@ -229,8 +229,14 @@ async function dueNote(srlink, seen) {
   const items = [...(d?.due || []), ...waiting.toCheck()].filter((p) => !seen.includes(key(p)));
   if (!items.length) return null;
   saveSeen(srlink.DIR, [...seen, ...items.map(key)]);
+  /* Handing a post out counts as a look: a session that drops the
+   * note does not swallow it, it comes up again after the wait. */
+  items.filter((p) => waiting.isLocal(p.id)).forEach((p) => waiting.checked(p.id));
   return dueList.hookNote(items, srlink.localTime);
 }
+
+/* The same reminder for the SessionStart hook (session-start.cjs). */
+const dueReminder = (srlink) => dueNote(srlink, loadSeen(srlink.DIR));
 
 async function handle(event) {
   const srlink = require('./srlink.cjs');
@@ -239,7 +245,7 @@ async function handle(event) {
    * Before the first login it stays silent instead of nagging. */
   if (cfg.autoShare === false) return null;
   if (!cfg.token && cfg.autoShare !== true) return null;
-  const due = cfg.token ? await dueNote(srlink, loadSeen(srlink.DIR)).catch(() => null) : null;
+  const due = cfg.token ? await dueReminder(srlink).catch(() => null) : null;
   const note = await handlePosts(event, srlink, cfg);
   return [due, note].filter(Boolean).join('\n') || null;
 }
@@ -314,9 +320,9 @@ async function handlePosts(event, srlink, cfg) {
   return notes.join('\n');
 }
 
-module.exports = { detectPosts, detectPublished, publishedNote, detectScheduled, scheduledNote, recordFor, withNamedFiles, namedJsonFiles, handle, shareNote, POST_PATTERNS };
+module.exports = { detectPosts, detectPublished, publishedNote, detectScheduled, scheduledNote, recordFor, withNamedFiles, namedJsonFiles, handle, shareNote, dueReminder, POST_PATTERNS };
 
-if (require.main === module) {
+if (require.main === module && !require('./upgrade.cjs').handOver(__filename)) {
   let raw = '';
   process.stdin.on('data', (c) => { raw += c; });
   process.stdin.on('end', async () => {

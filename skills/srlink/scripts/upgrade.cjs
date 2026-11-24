@@ -85,6 +85,39 @@ async function check({ loadConfig, saveConfig, DIR }) {
   return `SRlink: version ${top} is out (this is ${mine.version}). Tell the user in one line that saying "upgrade SRlink" installs it (${MANUAL}).`;
 }
 
+/* ------------------------------------------------------------
+ *  A session keeps the copy it started with, sometimes for days.
+ *  Its hooks hand the work to the newest copy installed next to
+ *  this one (plugins/cache/.../srlink/<version>), so a long
+ *  session is never blind to what a later version added
+ *  (owner, 2026-11-23).
+ * ------------------------------------------------------------ */
+const VERSION_DIR = /^\d+\.\d+\.\d+$/;
+
+function newestSibling(root = ROOT) {
+  const mine = path.basename(root);
+  if (!VERSION_DIR.test(mine)) return null;
+  const top = fs.readdirSync(path.dirname(root)).filter((v) => VERSION_DIR.test(v)).reduce((a, b) => (newer(b, a) ? b : a), mine);
+  return top === mine ? null : path.join(path.dirname(root), top);
+}
+
+/* The same script in the newest copy, or null when this is the newest. */
+function newerCopy(file, root = ROOT) {
+  try {
+    const top = newestSibling(root);
+    const target = top && path.join(top, path.relative(root, file));
+    return target && fs.existsSync(target) ? target : null;
+  } catch { return null; }
+}
+
+/* True when a newer copy of this hook script ran in its place. */
+function handOver(file) {
+  const target = process.env.SRLINK_HANDED_OVER ? null : newerCopy(file);
+  if (!target) return false;
+  spawnSync(process.execPath, [target], { stdio: 'inherit', env: { ...process.env, SRLINK_HANDED_OVER: '1' } });
+  return true;
+}
+
 function autoUpgrade(mode, { loadConfig, saveConfig }) {
   if (mode !== 'on' && mode !== 'off') {
     return `Auto-upgrade is ${loadConfig().autoUpgrade === false ? 'off' : 'on'}. Use: auto-upgrade on|off`;
@@ -93,4 +126,4 @@ function autoUpgrade(mode, { loadConfig, saveConfig }) {
   return `Auto-upgrade ${mode}.`;
 }
 
-module.exports = { check, now, autoUpgrade, newer, installed, LATEST_URL };
+module.exports = { check, now, autoUpgrade, newer, installed, newestSibling, newerCopy, handOver, LATEST_URL };

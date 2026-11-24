@@ -61,6 +61,23 @@ Ask your agent "log in to SRlink", or run the steps yourself (`<plugin>` is the 
 
 Other commands: `share`, `feed`, `mine`, `mark`, `observed`, `log`, `logout`. `login --url <site>` points at a test server; the default is https://www.siliconroshi.ai.
 
+## When your posts reach SRlink
+
+Most of it happens by itself. Say **"SRlink sync"** to your agent whenever you want everything brought up to date right now.
+
+| What | When it is registered |
+|---|---|
+| A new public YouTube video | By itself, every hour, with no agent open |
+| A post you publish in an agent session (any platform) | Right away, by the auto-share hook |
+| A post you scheduled on LinkedIn, X, Rednote, TikTok, Instagram or Reddit | After it goes out, the next time an agent session is open: at the start of a new session, or after the next tool call in a session already open |
+| Anything still missing | When you say "SRlink sync" |
+
+A scheduled post has no link until its platform publishes it, and those platforms show your posts only to a logged-in browser. So that last step is done in your own Chrome, inside your own session, where you can see it. Nothing drives your browser in the background.
+
+"SRlink sync" (`srlink sync`) checks your YouTube channel, scans your sessions if that is on, fills in members' missing account names, then has the agent look in your Chrome for posts that should be out and for comments to match.
+
+A session that stays open for days keeps working after an upgrade: its hooks run the newest SRlink installed on the computer.
+
 ## The auto-share hook
 
 The plugin registers a hook that runs after shell commands and MCP tools, browser tools included (`PostToolUse` in Claude Code and Codex, `AfterTool` in Gemini CLI). It is on by default once you are logged in (before that it stays silent); `srlink auto-share off` stops it and `srlink auto-share on` turns it back on.

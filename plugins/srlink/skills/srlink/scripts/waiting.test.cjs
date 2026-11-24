@@ -14,7 +14,7 @@ process.env.SRLINK_HOME = home;
 const waiting = require('./waiting.cjs');
 const srlink = require('./srlink.cjs');
 const due = require('./due.cjs');
-const { handle } = require('./hook.cjs');
+const { handle, dueReminder } = require('./hook.cjs');
 
 const HOUR = 3600_000;
 const at = (ms) => new Date(Date.now() + ms).toISOString();
@@ -56,20 +56,31 @@ test('a review is a schedule whose time is now: due at once, then at doubling, u
   assert.match(text, new RegExp(`due --missing ${item.id}`));
 });
 
-test('hook: a post under review is mentioned once per look; a look moves the next one out', async () => {
+test('hook: a post under review is mentioned once per look; the mention moves the next look out', async () => {
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ token: 't', autoShare: true }));
   fs.writeFileSync(path.join(home, 'due.json'), JSON.stringify({ checked_at: new Date().toISOString(), due: [] }));
   const first = await handle(event);
   assert.match(first, /w\d+ "MV in 100 minutes" on xiaohongshu \(under review since/);
   assert.match(first, /due --steps/);
   assert.equal(await handle(event), null);
-  const [item] = waiting.toCheck();
-  const next = Date.parse(waiting.checked(item.id).next_check);
+  assert.deepEqual(waiting.toCheck(), []);                             /* handed out = looked: not before its next look */
+  const [item] = waiting.out();
+  const next = Date.parse(item.next_check);
   assert.ok(next - Date.now() >= 4 * 60_000 - 1000 && next - Date.now() <= 6 * 60_000);
-  assert.deepEqual(waiting.toCheck(), []);                             /* not before its next look */
-  assert.equal(waiting.toCheck(next + 1).length, 1);
+  assert.doesNotMatch(srlink.nextLook([item]), /undefined/);
+  assert.equal(waiting.get(item.id).next_check, item.next_check);      /* due --steps right after does not push it back twice */
+  assert.equal(waiting.toCheck(next + 1).length, 1);                   /* a session that dropped the note: it comes up again */
   const later = Date.parse(waiting.checked(item.id, next).next_check) - next;
   assert.ok(later >= 8 * 60_000 && later <= 12 * 60_000);              /* doubled */
+});
+
+test('session start: a post that should be out is brought up once, like the hook does', async () => {
+  reset();
+  fs.rmSync(path.join(home, 'seen.json'), { force: true });           /* ids start over with the list */
+  srlink.wait({ title: 'Out at nine', links: [{ platform: 'linkedin', url: 'pending' }], publishAt: at(-HOUR) });
+  assert.match(await dueReminder(srlink), /"Out at nine" on linkedin \(scheduled/);
+  assert.equal(await dueReminder(srlink), null);
+  assert.equal(await handle(event), null);                             /* the hook does not repeat it */
 });
 
 test('reschedule and cancel work on the waiting list', async () => {

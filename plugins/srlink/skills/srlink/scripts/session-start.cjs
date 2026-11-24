@@ -1,6 +1,8 @@
 // ============================================================
 //  session-start.cjs -- SessionStart hook: hand Claude the work
 //  only a browser can do (Rednote, LinkedIn, X):
+//    - waiting posts that should be out by now (hook.cjs dueReminder),
+//      so a new session looks for them before its first tool call;
 //    - post links the session scan found that may be the user's;
 //    - feed comments on the user's posts whose writer has no handle
 //      there yet: find who wrote it under the post, then claim.
@@ -33,18 +35,25 @@ async function note() {
   const upgrade = await require('./upgrade.cjs').check(srlink).catch(() => null);
   if (!loadConfig().token) return upgrade;
   const scheduled = require('./sync.cjs').ensureScheduled();
+  const due = await require('./hook.cjs').dueReminder(srlink).catch(() => null);
   const intro = await require('./intro.cjs').reminder(srlink, path.join(__dirname, 'srlink.cjs')).catch(() => []);
-  const lines = [...(upgrade ? [upgrade] : []), ...(scheduled ? [`SRlink: ${scheduled} Tell the user in one line.`] : []), ...await reminders(), ...intro];
+  const first = [upgrade, scheduled && `SRlink: ${scheduled} Tell the user in one line.`, due].filter(Boolean);
+  const lines = [...first, ...await reminders(), ...intro];
   return lines.length ? lines.join('\n') : null;
 }
 
 async function reminders() {
   const cfg = loadConfig();
   if (cfg.lastScanReminder && Date.now() - Date.parse(cfg.lastScanReminder) < EVERY_MS) return [];
+  const lines = await commentsToClaim();
+  if (lines.length) saveConfig({ ...cfg, lastScanReminder: new Date().toISOString() });
+  return lines;
+}
+
+/* Asked for by name ("SRlink sync", sync.cjs): no 6-hour wait. */
+async function commentsToClaim() {
   const comments = await unmatchedForBrowser();
-  if (!comments.length) return [];
-  saveConfig({ ...cfg, lastScanReminder: new Date().toISOString() });
-  return commentsNote(comments, path.join(__dirname, 'srlink.cjs'));
+  return comments.length ? commentsNote(comments, path.join(__dirname, 'srlink.cjs')) : [];
 }
 
 function commentsNote(comments, cli) {
@@ -56,10 +65,10 @@ function commentsNote(comments, cli) {
   ];
 }
 
-if (require.main === module) {
+if (require.main === module && !require('./upgrade.cjs').handOver(__filename)) {
   note().then((text) => {
     if (text) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } }));
   }).catch(() => { /* a broken hook must never break the session */ }).finally(() => process.exit(0));
 }
 
-module.exports = { note };
+module.exports = { note, commentsToClaim };

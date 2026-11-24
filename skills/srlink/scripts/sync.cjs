@@ -1,7 +1,10 @@
 // ============================================================
 //  sync.cjs -- register my new YouTube videos on SRlink, in the background.
 //
-//    node sync.cjs [--quiet]          check once now
+//    node sync.cjs                    everything now: new videos, the session
+//                                     scan, missing handles, then what is left
+//                                     for the user's browser ("SRlink sync")
+//    node sync.cjs --quiet            the background run: the same, no browser list
 //    node sync.cjs schedule on [H]    run it every H hours (1-24,
 //                                     default 1) on this computer
 //    node sync.cjs schedule off|status       (launchd / Task Scheduler / crontab)
@@ -232,39 +235,46 @@ function ensureScheduled() {
   }
 }
 
-/* --quiet (the background run) logs only when something was added. */
-async function run(argv) {
-  const [cmd, arg, hours] = argv.filter((a) => a !== '--quiet');
-  if (cmd === 'schedule') return console.log(schedule(arg, hours));
-  const stamp = () => new Date().toISOString();
-  try {
-    const r = await syncYouTube();
-    if (!argv.includes('--quiet') || r.added?.length || r.stopped) console.log(`${stamp()} ${JSON.stringify(r)}`);
-  } catch (e) {
-    console.error(`${stamp()} sync failed: ${e.message}`);
-    process.exitCode = 1;
-  }
-  if (!argv.includes('--quiet')) return;
-  /* The background run also scans my Claude sessions when that is on, and
-   * fills readers' missing handles from their comments; a failure in
-   * one step must not stop the next. */
-  if (loadConfig().scanSessions) {
-    try {
-      const s = await require('./scan.cjs').scan();
-      if (s.added?.length || s.retryLater) console.log(`${stamp()} scan ${JSON.stringify(s)}`);
-    } catch (e) {
-      console.error(`${stamp()} scan failed: ${e.message}`);
-      process.exitCode = 1;
-    }
-  }
-  try {
-    await require('./match.cjs').run(['--quiet']);
-  } catch (e) {
-    console.error(`${stamp()} match failed: ${e.message}`);
+/* ------------------------------------------------------------
+ *  One run. The background run (--quiet) logs only what changed.
+ *  Asked for by name ("SRlink sync") it does the same steps out
+ *  loud, then lists what is left for the user's own browser
+ *  (owner, 2026-11-23).
+ * ------------------------------------------------------------ */
+const stamp = () => new Date().toISOString();
+
+/* A failure in one step must not stop the next. */
+async function attempt(name, fn) {
+  try { await fn(); } catch (e) {
+    console.error(`${stamp()} ${name} failed: ${e.message}`);
     process.exitCode = 1;
   }
 }
 
-module.exports = { LAUNCHER_SRC, windowsTaskArgs, SCHEDULERS, ensureScheduled, parseFeed, summaryOf, cleanTitle, schedule, scheduledHours, plistXml, syncYouTube, run };
+/* Posts that should be out by now, and feed comments whose writer
+ * is unknown: both are found in the user's logged-in browser. */
+async function browserWork() {
+  const due = await require('./srlink.cjs').dueCommand({ steps: true });
+  const comments = await require('./session-start.cjs').commentsToClaim();
+  return ['', 'Left for the user\'s own browser:', due, ...comments].join('\n');
+}
+
+async function run(argv) {
+  const quiet = argv.includes('--quiet');
+  const [cmd, arg, hours] = argv.filter((a) => a !== '--quiet');
+  if (cmd === 'schedule') return console.log(schedule(arg, hours));
+  await attempt('sync', async () => {
+    const r = await syncYouTube();
+    if (!quiet || r.added?.length || r.stopped) console.log(`${stamp()} ${JSON.stringify(r)}`);
+  });
+  if (loadConfig().scanSessions) await attempt('scan', async () => {
+    const s = await require('./scan.cjs').scan();
+    if (!quiet || s.added?.length || s.retryLater) console.log(`${stamp()} scan ${JSON.stringify(s)}`);
+  });
+  await attempt('match', () => require('./match.cjs').run(quiet ? ['--quiet'] : []));
+  if (!quiet) await attempt('browser work', async () => console.log(await browserWork()));
+}
+
+module.exports = { LAUNCHER_SRC, windowsTaskArgs, SCHEDULERS, ensureScheduled, parseFeed, summaryOf, cleanTitle, schedule, scheduledHours, plistXml, syncYouTube, browserWork, run };
 
 if (require.main === module) run(process.argv.slice(2));
