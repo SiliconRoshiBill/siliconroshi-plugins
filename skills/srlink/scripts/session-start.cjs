@@ -9,6 +9,8 @@
 //  At most one reminder every 6 hours, at most 10 items of each.
 //  Once a week it also asks for a fresh draft of a creator's intro
 //  (intro.cjs).
+//  Every 3 hours it also asks Claude to look for posts the user
+//  published by hand on LinkedIn / X (own-posts.cjs).
 //  Also turns the background check on for a logged-in user who never
 //  had it (sync.cjs ensureScheduled), refreshes the skill copy other
 //  AIs link to (install.cjs), and once a day looks for a newer SRlink
@@ -37,8 +39,10 @@ async function note() {
   const scheduled = require('./sync.cjs').ensureScheduled();
   const due = await require('./hook.cjs').dueReminder(srlink).catch(() => null);
   const intro = await require('./intro.cjs').reminder(srlink, path.join(__dirname, 'srlink.cjs')).catch(() => []);
+  let own = [];
+  own = await require('./own-posts.cjs').reminder(srlink, path.join(__dirname, 'srlink.cjs')).catch(() => []);
   const first = [upgrade, scheduled && `SRlink: ${scheduled} Tell the user in one line.`, due].filter(Boolean);
-  const lines = [...first, ...await reminders(), ...intro];
+  const lines = [...first, ...await reminders(), ...intro, ...own];
   return lines.length ? lines.join('\n') : null;
 }
 

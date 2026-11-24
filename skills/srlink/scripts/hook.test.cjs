@@ -158,6 +158,7 @@ test('detectScheduled: a scheduled post on its own page, through the browser onl
   assert.deepEqual(detectScheduled(chrome, '{}', 'https://x.com/home Your post will be sent on Mon, Nov 23 at 9:00 AM'), { platform: 'x', scheduled: true });
   assert.equal(detectScheduled('Bash', '{}', 'https://x.com Your post was scheduled'), null);
   assert.equal(detectScheduled(chrome, '{}', 'https://www.linkedin.com/feed/ Start a post'), null);
+  assert.equal(detectScheduled(chrome, '{"url":"https://www.linkedin.com/in/me/recent-activity/all/"}', 'Publish: scheduled for when the audience is online.'), null);
   const note = scheduledNote({ platform: 'linkedin' }, '/x/srlink.cjs');
   assert.match(note, /--link linkedin=pending/);
   assert.match(note, /keep the waiting id/);

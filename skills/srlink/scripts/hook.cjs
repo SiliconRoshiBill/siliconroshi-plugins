@@ -151,7 +151,8 @@ const BROWSER_TOOL = /^mcp__.*(?:chrome|browser)/i;
  * ------------------------------------------------------------ */
 const SCHEDULED_ON = [
   ['rednote', /creator\.(?:xiaohongshu|rednote)\.com/, /定时发布成功|已设置定时发布/],
-  ['linkedin', /linkedin\.com/, /Post scheduled|(?:post|it) (?:is|was|has been) (?:re)?scheduled|scheduled for /i],
+  /* Not a bare "scheduled for ": post text says that too (bug 2026-11-24, the activity page). */
+  ['linkedin', /linkedin\.com/, /Post scheduled|(?:post|it) (?:is|was|has been) (?:re)?scheduled/i],
   ['x', /\b(?:x|twitter)\.com/, /Your post (?:is|was|has been) scheduled|will be sent on/i],
 ];
 
