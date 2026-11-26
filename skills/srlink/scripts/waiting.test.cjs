@@ -41,6 +41,20 @@ test('wait: nothing is sent to SRlink; the post is kept here with its platforms'
   assert.deepEqual(waiting.out(), []);                      /* not due before its time */
 });
 
+test('one post on LinkedIn and X at the same time is one waiting entry', async () => {
+  reset();
+  const x = srlink.wait({ title: 'Delete my rules', publishAt: at(HOUR), links: [{ platform: 'x', url: 'pending' }] });
+  const li = srlink.wait({ title: 'delete my rules ', publishAt: at(HOUR), links: [{ platform: 'linkedin', url: 'pending' }] });
+  assert.equal(li.waiting, x.waiting);
+  assert.equal(li.joined, true);
+  assert.deepEqual(waiting.get(x.waiting).platforms, ['x', 'linkedin']);
+  const other = srlink.wait({ title: 'Delete my rules', publishAt: at(2 * HOUR), links: [{ platform: 'x', url: 'pending' }] });
+  assert.notEqual(other.waiting, x.waiting);                  /* another time is another post */
+  const r = await srlink.shareWaiting(other.waiting, { links: [{ platform: 'rednote', url: 'pending' }] });
+  assert.equal(r.waiting, other.waiting);                     /* adding a platform sends nothing */
+  assert.deepEqual(waiting.get(other.waiting).platforms, ['x', 'xiaohongshu']);
+});
+
 test('a review is a schedule whose time is now: due at once, then at doubling, uneven waits', () => {
   reset();
   const r = srlink.wait({ title: 'MV in 100 minutes', links: [{ platform: 'rednote', url: 'pending' }], review: true });

@@ -152,7 +152,7 @@ const BROWSER_TOOL = /^mcp__.*(?:chrome|browser)/i;
 const SCHEDULED_ON = [
   ['rednote', /creator\.(?:xiaohongshu|rednote)\.com/, /定时发布成功|已设置定时发布/],
   /* Not a bare "scheduled for ": post text says that too (bug 2026-11-24, the activity page). */
-  ['linkedin', /linkedin\.com/, /Post scheduled|(?:post|it) (?:is|was|has been) (?:re)?scheduled/i],
+  ['linkedin', /linkedin\.com/, /Post scheduled|Post schedule updated|(?:post|it) (?:is|was|has been) (?:re)?scheduled/i],
   ['x', /\b(?:x|twitter)\.com/, /Your post (?:is|was|has been) scheduled|will be sent on/i],
 ];
 
@@ -164,7 +164,7 @@ function detectScheduled(toolName, inputText, outputText) {
 
 function scheduledNote(p, cli) {
   return `SRlink: the page says the user just scheduled (or rescheduled) a post on ${p.platform}. A scheduled post is not registered on SRlink; it waits on this machine until it is out. ` +
-    `Not waiting yet: node "${cli}" share --title "<title>" --summary "<3-5 sentences from the post's own text>" --publish-at <the scheduled time> --link ${p.platform}=pending, and keep the waiting id (w<N>) from the reply. ` +
+    `Not waiting yet: node "${cli}" share --title "<title>" --summary "<3-5 sentences from the post's own text>" --publish-at <the scheduled time> --link ${p.platform}=pending, and keep the waiting id (w<N>) from the reply. The same post scheduled on more platforms (LinkedIn and X at one time) is ONE waiting entry: give every such platform a --link <platform>=pending, or add one later with share --into w<N> --link <platform>=pending (a share with the same title and time joins the waiting entry by itself). ` +
     `Already waiting (node "${cli}" due --upcoming) and the time changed: node "${cli}" reschedule <id> --publish-at <new time>. Tell the user in one line.`;
 }
 const PUBLISH_QUIET_MS = 10 * 60 * 1000;

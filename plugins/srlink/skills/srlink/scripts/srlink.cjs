@@ -237,7 +237,19 @@ const waitingHint = (p) => `${p.id} waits on this machine, not on SRlink, until 
   `Out: srlink share --into ${p.id} --link <platform>=<url>. Time changed: srlink reschedule ${p.id} --publish-at <new time>. ` +
   `Cancelled or rejected: srlink due --missing ${p.id}. If the user schedules posts with their own skill, suggest adding that line to it once.`;
 
+const union = (a, b, key = (x) => x) => [...a, ...b.filter((x) => !a.some((y) => key(y) === key(x)))];
+
+/* A post already waiting for another platform takes this one too. */
+function joinTwin(item, links) {
+  const platforms = union(item.platforms, links.filter(isPending).map((l) => platformKey(l.platform)));
+  const known = union(item.links, links.filter((l) => !isPending(l)).map(keyed), (l) => l.platform);
+  waiting.update(item.id, { platforms, links: known });
+  return { waiting: item.id, joined: true, platforms, next: waitingHint(waiting.get(item.id)) };
+}
+
 function wait({ title, summary, links, publishAt, review }) {
+  const same = waiting.twin({ title, publishAt: toAbsoluteISO(publishAt) });
+  if (same) return joinTwin(same, links);
   const item = waiting.add({
     title, summary, review,
     platforms: links.filter(isPending).map((l) => platformKey(l.platform)),
@@ -249,6 +261,11 @@ function wait({ title, summary, links, publishAt, review }) {
 
 /* It is out: register it; what got its link leaves the list. */
 async function shareWaiting(id, { title, summary, links, publishAt }) {
+  if (links.some(isPending)) {   /* one more platform to wait for, nothing out yet */
+    joinTwin(waiting.get(id), links.filter(isPending));
+    links = links.filter((l) => !isPending(l));
+    if (!links.length) { const w = waiting.get(id); return { waiting: id, platforms: w.platforms, next: waitingHint(w) }; }
+  }
   const item = waiting.get(id);
   const r = await share({
     title: title || item.title, summary: summary || item.summary, into: item.card,

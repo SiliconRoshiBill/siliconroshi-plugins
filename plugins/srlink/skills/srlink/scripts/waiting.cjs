@@ -74,6 +74,16 @@ function add({ title, summary, platforms, links, publishAt, review }) {
   return item;
 }
 
+/* The same post already waiting for another platform (owner,
+ * 2026-11-26): LinkedIn and X often carry one post at one time, and
+ * a second entry lost LinkedIn. Same title, same minute, no card yet. */
+const sameTitle = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+function twin({ title, publishAt }) {
+  const at = Date.parse(publishAt || '');
+  if (!title || Number.isNaN(at)) return null;
+  return load().items.find((p) => !p.card && sameTitle(p.title, title) && Math.abs(Date.parse(p.publish_at) - at) < 60_000) || null;
+}
+
 function get(id) {
   const item = load().items.find((p) => p.id === String(id));
   if (!item) throw new Error(`${id} is not waiting here (see srlink due --upcoming)`);
@@ -107,4 +117,4 @@ function checked(id, now = Date.now()) {
   return update(id, { checks: checks + 1, next_check: new Date(now + delayMs(checks)).toISOString() });
 }
 
-module.exports = { FILE, isLocal, delayMs, add, get, update, remove, items, out, upcoming, needsBrowser, toCheck, checked, FIRST_MS, MAX_MS };
+module.exports = { FILE, isLocal, delayMs, add, twin, get, update, remove, items, out, upcoming, needsBrowser, toCheck, checked, FIRST_MS, MAX_MS };
