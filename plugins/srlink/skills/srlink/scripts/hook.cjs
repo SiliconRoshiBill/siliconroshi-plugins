@@ -164,14 +164,18 @@ function detectScheduled(toolName, inputText, outputText) {
 
 function scheduledNote(p, cli) {
   return `SRlink: the page says the user just scheduled (or rescheduled) a post on ${p.platform}. Tell SRlink its time, so it can ring the user's phone when it is out (they paste the link on srlink.app). ` +
-    `Not on SRlink yet: node "${cli}" share --title "<title>" --summary "<3-5 sentences from the post's own text>" --publish-at <the scheduled time> --link ${p.platform}=pending, and keep the id (#<N>) from the reply. The same post scheduled on more platforms (LinkedIn and X at one time) is ONE card: give every such platform a --link <platform>=pending (a share with the same title joins that card by itself). ` +
+    `Not on SRlink yet: node "${cli}" share --title "<title>" --summary "<3-5 sentences from the post's own text>" --publish-at <the scheduled time> --link ${p.platform}=pending, and keep the id (#<N>) from the reply. The same post scheduled on more platforms (LinkedIn and X at one time) is ONE card: give every such platform a --link <platform>=pending (a share with the same title joins that card by itself). A platform that goes out at another time (Rednote at 7 PM PT) is its own share with its own --publish-at. ` +
     `Already waiting (node "${cli}" due --upcoming) and the time changed: node "${cli}" reschedule <id> --publish-at <new time>. Tell the user in one line.`;
 }
 const PUBLISH_QUIET_MS = 10 * 60 * 1000;
 
 function detectPublished(toolName, inputText, outputText) {
   const hit = PUBLISHED.find(([, host, done]) => host.test(inputText + outputText) && done.test(outputText));
-  return hit ? { platform: hit[0], browser: BROWSER_TOOL.test(toolName || '') } : null;
+  if (!hit) return null;
+  /* Sent on a post's own page = a reply, i.e. a comment (2026-11-27). */
+  const reply = hit[0] === 'x' && /\b(?:x|twitter)\.com\/[\w]+\/status\/\d+/.test(inputText + outputText);
+  const p = { platform: hit[0], browser: BROWSER_TOOL.test(toolName || '') };
+  return reply ? { ...p, reply } : p;
 }
 
 const FIND_LINK = {
@@ -181,6 +185,8 @@ const FIND_LINK = {
 };
 
 function publishedNote(p, cli) {
+  if (p.reply) return `SRlink: a reply was sent on an X post's page. A reply is a comment, never a post: do not register it. ` +
+    `If it is the user's first comment under their own post that was scheduled, register that post (the page's /status/ URL, not the reply): node "${cli}" live --link x=<the post's URL>, and tell the user in one line.`;
   const get = p.browser
     ? `It was published through the browser, so get the link yourself now: ${FIND_LINK[p.platform](cli)} If you cannot find it, ask the user for the link.`
     : 'Ask the user for the post\'s link.';

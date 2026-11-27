@@ -26,6 +26,7 @@
 //                                                waiting posts that should be out by now (due.cjs)
 //    node srlink.cjs reschedule <id> --publish-at WHEN
 //                                                a scheduled post moved: its waiting time moves too
+//    node srlink.cjs live --link <platform>=<url>  a scheduled post is out: fill the card waiting for it (live.cjs)
 //    node srlink.cjs feed
 //    node srlink.cjs mine                        my posts of the last 10 days (to monitor)
 //    node srlink.cjs handles [--rednote NAME --youtube @NAME --linkedin NAME --x NAME --tiktok @NAME --instagram NAME --reddit u/NAME]
@@ -354,6 +355,28 @@ function nextLook(items) {
   return `\n\nStill waiting after this: look again at ${localTime(soonest)} (${soonest}), not before. If this AI has a scheduler, set one wake-up for that time to run srlink due --steps again; otherwise the hook brings it up then.`;
 }
 
+/* live --link P=URL (live.cjs): the post is out and its URL is here;
+ * the card waiting for it is found and filled, with its real time. */
+async function live(f) {
+  const { timeOf, pick } = require('./live.cjs');
+  const s = (f.link || [])[0] || '';
+  const platform = platformKey(s.split('=')[0]);
+  const url = s.slice(s.indexOf('=') + 1);
+  if (!platform || !/^https?:\/\//.test(url)) throw new Error('usage: live --link <platform>=<url>');
+  await flushWaiting();
+  const real = timeOf(platform, url);
+  const cards = [...(await due().catch(() => ({ due: [] }))).due, ...await upcoming().catch(() => []), ...waiting.out(), ...waiting.upcoming()];
+  const card = pick(cards, platform, real ?? Date.now());
+  const when = real ? new Date(real).toISOString() : undefined;
+  const links = [{ platform, url }];
+  if (!card) return { matched: false, next: `No scheduled post waits for ${platform} near this time. If this is a new post of the user's own, register it with srlink share; if it is someone else's post, do nothing.` };
+  const r = waiting.isLocal(card.id)
+    ? await shareWaiting(card.id, { title: card.title, links, publishAt: when })
+    : await share({ title: card.title, summary: card.summary, into: card.id, links, publishAt: when });
+  await due().catch(() => null);
+  return { ...r, matched: card.id, title: card.title, next: `Registered on SRlink: "${card.title}" on ${platform}${when ? `, live ${localTime(when)}` : ''}. Tell the user in one line.` };
+}
+
 /* due | due --steps | due --upcoming | due --missing <id> (due.cjs) */
 async function dueCommand(f) {
   const list = require('./due.cjs');
@@ -470,6 +493,7 @@ async function main() {
     return console.log(JSON.stringify(r));
   }
   if (cmd === 'due') return console.log(await dueCommand(f));
+  if (cmd === 'live') return console.log(JSON.stringify(await live(f)));
   if (cmd === 'reschedule') return console.log(await reschedule(f._[0], f['publish-at']));
   if (cmd === 'auto-share') return console.log(autoShare(f._[0]));
   if (cmd === 'upgrade') return console.log(require('./upgrade.cjs').now());
