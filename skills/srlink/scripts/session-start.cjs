@@ -3,7 +3,7 @@
 //  only a browser can do (Rednote, LinkedIn, X):
 //    - waiting posts that should be out by now (hook.cjs dueReminder),
 //      so a new session looks for them before its first tool call;
-//    - post links the session scan found that may be the user's;
+//    - (the session scan is gone: the server registers YouTube, 2026-11-27)
 //    - feed comments on the user's posts whose writer has no handle
 //      there yet: find who wrote it under the post, then claim.
 //  At most one reminder every 6 hours, at most 10 items of each.

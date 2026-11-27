@@ -11,10 +11,12 @@
 //    node srlink.cjs login [--url https://test-site] [--lang en] [--name "Bill's MacBook"]
 //    node srlink.cjs logout | status
 //    node srlink.cjs share --title T [--summary S] [--publish-at WHEN] --link rednote=URL [--link youtube=URL ...]
-//      SRlink holds published posts only. A post that is not out yet
-//      (--link P=pending, a future --publish-at, or --review while the
-//      platform reviews it) waits on this machine (waiting.cjs) as w<N>
-//      and is registered with `share --into w<N> --link P=URL` once out.
+//      A post that is not out yet (--link P=pending, a future
+//      --publish-at, or --review while the platform reviews it) goes to
+//      SRlink as a card only its author sees (owner, 2026-11-27); 15
+//      minutes after its time SRlink rings the author's phone to paste
+//      the link on srlink.app. `share --into <id> --link P=URL` fills it
+//      from here too. Older entries kept on this machine (w<N>) still work.
 //      --publish-at: ISO with an offset/Z is sent as-is; a bare
 //      "2026-11-01T19:00:00" (no offset) is read in YOUR OWN local
 //      timezone and converted to an absolute UTC instant before it
@@ -31,7 +33,6 @@
 //    node srlink.cjs mark <postId> commented|skipped [--off] [--text "the comment"]
 //    node srlink.cjs sync                        sync everything now; lists what is left for the browser
 //    node srlink.cjs schedule on [H]|off|status  ...and every H hours (1-24) here
-//    node srlink.cjs scan [on|off]
 //                                                my posts found in my Claude sessions
 //    node srlink.cjs match                       fill readers' missing handles from their comments
 //    node srlink.cjs claim <postId> <personId> <platform> <handle>
@@ -203,7 +204,7 @@ async function status() {
   const r = await api('GET', '/api/srlink/feed', null, cfg.token);
   if (r.status === 401) return 'Token no longer valid. Run login again.';
   const hours = require('./sync.cjs').scheduledHours();
-  return `Logged in to ${cfg.base} as a ${r.data.member ? 'member' : 'user'}; ${r.data.posts?.length ?? 0} posts in SRfeed; auto-share ${cfg.autoShare === false ? 'off' : 'on'}; background check ${hours ? (hours === 1 ? 'every hour' : `every ${hours} hours`) : 'off'}; session scan ${cfg.scanSessions ? 'on' : 'off'}.`;
+  return `Logged in to ${cfg.base} as a ${r.data.member ? 'member' : 'user'}; ${r.data.posts?.length ?? 0} posts in SRfeed; auto-share ${cfg.autoShare === false ? 'off' : 'on'}; background check ${hours ? (hours === 1 ? 'every hour' : `every ${hours} hours`) : 'off'}.`;
 }
 
 /* links: [{ platform, url }]; platform names may be aliases (rednote, twitter...).
@@ -257,6 +258,21 @@ function wait({ title, summary, links, publishAt, review }) {
     publishAt: toAbsoluteISO(publishAt),
   });
   return { waiting: item.id, next: waitingHint(item) };
+}
+
+/* Not out yet (owner, 2026-11-27): the card goes to SRlink now,
+ * seen only by its author until a real link fills it. A review has
+ * no time of its own: it counts as due in 5 minutes. */
+const REVIEW_MS = 5 * 60_000;
+const serverHint = (r, platforms) => `#${r.id} is on SRlink as a scheduled post only the user sees, until it is out. ` +
+  `15 minutes after its time SRlink rings the user's phone to copy the link in the app and paste it on srlink.app (Hand in a link); nothing else to do now. ` +
+  `Still in this session once it is out: srlink share --into ${r.id} --link <platform>=<url>. Time changed: srlink reschedule ${r.id} --publish-at <new time>. ` +
+  `Cancelled or rejected: srlink due --missing ${r.id}. Tell the user in one line${platforms.length ? ` (waiting for: ${platforms.join(', ')})` : ''}.`;
+
+async function scheduleOnServer(post) {
+  const publishAt = inFuture(post.publishAt) ? post.publishAt : new Date(Date.now() + REVIEW_MS).toISOString();
+  const r = await share({ title: post.title, summary: post.summary, links: post.links, publishAt });
+  return { ...r, scheduled: true, next: serverHint(r, post.links.filter(isPending).map((l) => platformKey(l.platform))) };
 }
 
 /* It is out: register it; what got its link leaves the list. */
@@ -343,9 +359,10 @@ async function dueCommand(f) {
   const list = require('./due.cjs');
   if (f.missing) return cancel(f.missing);
   await flushWaiting();
-  const items = f.upcoming
-    ? [...await upcoming().catch(() => []), ...waiting.upcoming()]
-    : [...(await due().catch(() => ({ due: [] }))).due, ...waiting.out()];
+  /* local: only the older entries kept on this machine; scheduled
+   * cards on SRlink ring the user's phone instead (2026-11-27). */
+  const server = f.local ? [] : f.upcoming ? await upcoming().catch(() => []) : (await due().catch(() => ({ due: [] }))).due;
+  const items = [...server, ...(f.upcoming ? waiting.upcoming() : waiting.out())];
   if (f.steps) return list.allSteps(items, await handlesCached().catch(() => ({})), localTime) + nextLook(items);
   return JSON.stringify(items.map((p) => ({ ...p, publish_at_local: localTime(p.publish_at) })), null, 2);
 }
@@ -447,7 +464,7 @@ async function main() {
     const links = f.link.map((s) => ({ platform: s.split('=')[0], url: s.slice(s.indexOf('=') + 1) }));
     const post = { title: f.title, summary: f.summary, links, publishAt: f['publish-at'], review: f.review === true };
     if (waiting.isLocal(f.into)) return console.log(JSON.stringify(await shareWaiting(f.into, post)));
-    if (!f.into && notOutYet(post)) return console.log(JSON.stringify(wait(post)));
+    if (!f.into && notOutYet(post)) return console.log(JSON.stringify(await scheduleOnServer(post)));
     const r = await share({ ...post, into: f.into });
     if (f.into) await due().catch(() => null);   /* the filled post leaves due.json now */
     return console.log(JSON.stringify(r));
@@ -477,17 +494,18 @@ async function main() {
   if (cmd === 'mark') return console.log(JSON.stringify(await mark(f._[0], f._[1], f.off !== true, typeof f.text === 'string' ? f.text : undefined)));
   if (cmd === 'sync') return require('./sync.cjs').run(rest);
   if (cmd === 'schedule') return require('./sync.cjs').run(['schedule', ...rest]);
-  if (cmd === 'scan') return require('./scan.cjs').run(rest);
+  /* Retired 2026-11-27: the server registers new YouTube videos itself. */
+  if (cmd === 'scan') return console.log('Nothing to do: the SRlink server registers new YouTube videos by itself now.');
   if (cmd === 'match') return require('./match.cjs').run(rest);
   if (cmd === 'claim') return require('./match.cjs').run(['claim', ...f._]);
   if (cmd === 'log') return console.log(log.tail(Number(f._[0]) || 20));
   if (cmd === 'clipboard') return console.log(clipboard());
   if (cmd === 'setup' || cmd === 'update') return console.log(require('./install.cjs').run([cmd]));
   if (cmd === 'skill') return console.log(require('./install.cjs').run(rest));
-  throw new Error('usage: srlink.cjs login | logout | status | share | due | reschedule | feed | mine | handles | intro | own-checked | observed | mark | auto-share | upgrade | auto-upgrade | sync | schedule | scan | match | claim | log | clipboard | setup | update | skill');
+  throw new Error('usage: srlink.cjs login | logout | status | share | due | reschedule | feed | mine | handles | intro | own-checked | observed | mark | auto-share | upgrade | auto-upgrade | sync | schedule | match | claim | log | clipboard | setup | update | skill');
 }
 
-module.exports = { api, authed, share, mine, due, dueCommand, nextLook, wait, shareWaiting, flushWaiting, notOutYet, waitingHint, DUE_FILE, feed, known, handles, handlesCached, platformKey, loadConfig, saveConfig, DIR, toISO, localTime, toAbsoluteISO, commentItems, flags, mark, LIKES_OFF };
+module.exports = { api, authed, share, scheduleOnServer, mine, due, dueCommand, nextLook, wait, shareWaiting, flushWaiting, notOutYet, waitingHint, DUE_FILE, feed, known, handles, handlesCached, platformKey, loadConfig, saveConfig, DIR, toISO, localTime, toAbsoluteISO, commentItems, flags, mark, LIKES_OFF };
 
 if (require.main === module) {
   main().catch((err) => {

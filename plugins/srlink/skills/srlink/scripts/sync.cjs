@@ -1,99 +1,26 @@
 // ============================================================
-//  sync.cjs -- register my new YouTube videos on SRlink, in the background.
+//  sync.cjs -- the background check on this computer.
 //
-//    node sync.cjs                    everything now: new videos, the session
-//                                     scan, missing handles, then what is left
-//                                     for the user's browser ("SRlink sync")
+//    node sync.cjs                    everything now: missing handles, then
+//                                     what is left for the user's browser
+//                                     ("SRlink sync")
 //    node sync.cjs --quiet            the background run: the same, no browser list
 //    node sync.cjs schedule on [H]    run it every H hours (1-24,
 //                                     default 1) on this computer
 //    node sync.cjs schedule off|status       (launchd / Task Scheduler / crontab)
 //
-//  Reads the channel's public RSS feed (no Chrome, no Claude), takes
-//  the newest SYNC_MAX videos of the last SYNC_DAYS, and registers
-//  each one SRlink has not seen: title, a 3-5 sentence summary from
-//  the description, the YouTube publish time. The server ignores a
-//  video already registered (or deleted), so resending is safe.
-//  Rednote, LinkedIn and X need a logged-in browser: the skill does
-//  those when the user asks.
+//  New YouTube videos are registered by the SRlink server itself
+//  every 10 minutes, whether this computer is on or not (owner,
+//  2026-11-27); this file no longer reads the channel or the
+//  session logs. Rednote, LinkedIn and X need a logged-in browser:
+//  the skill does those in the user's own session.
 // ============================================================
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { share, handlesCached, loadConfig, saveConfig, DIR } = require('./srlink.cjs');
-
-const SYNC_DAYS = 30;
-const SYNC_MAX = 10;
-const UA = { 'user-agent': 'Mozilla/5.0 (srlink-sync)' };
-
-/* ------------------------------------------------------------
- *  YouTube: handle -> channel id (cached) -> RSS entries
- * ------------------------------------------------------------ */
-async function channelId(handle) {
-  const cfg = loadConfig();
-  if (cfg.youtubeChannel?.handle === handle) return cfg.youtubeChannel.id;
-  const name = String(handle).replace(/^.*youtube\.com\//, '').replace(/^@?/, '@').split(/[/?]/)[0];
-  const html = await (await fetch(`https://www.youtube.com/${name}`, { headers: UA })).text();
-  const id = (html.match(/"(?:externalId|channelId)":"(UC[\w-]{22})"/) || [])[1];
-  if (!id) throw new Error(`could not find the YouTube channel for ${handle}`);
-  saveConfig({ ...loadConfig(), youtubeChannel: { handle, id } });
-  return id;
-}
-
-const XML_ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-const unxml = (s) => String(s || '').replace(/&(amp|lt|gt|quot|apos|#\d+);/g, (_, e) =>
-  e[0] === '#' ? String.fromCodePoint(Number(e.slice(1))) : XML_ENT[e]);
-const tag = (block, name) => unxml((block.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`)) || [])[1]);
-
-function parseFeed(xml) {
-  return (xml.match(/<entry>[\s\S]*?<\/entry>/g) || []).map((e) => ({
-    id: tag(e, 'yt:videoId'),
-    title: tag(e, 'title').trim(),
-    published: tag(e, 'published'),
-    description: tag(e, 'media:description'),
-  })).filter((v) => v.id && v.title);
-}
-
-/* 3-5 sentences from the description: links, hashtags and chapter
- * lines dropped, cut on sentence ends, at most 600 characters. */
-function summaryOf(description) {
-  const text = String(description).split('\n')
-    .filter((l) => !/https?:\/\/|^\s*#|^\s*\d{1,2}:\d{2}/.test(l)).join(' ').replace(/\s+/g, ' ').trim();
-  const sentences = text.match(/[^。！？!?.]+[。！？!?.]+/g) || (text ? [text] : []);
-  return sentences.slice(0, 5).map((x) => x.trim()).join('').slice(0, 600);
-}
-
-/* YouTube titles often end in hashtags (#AI #Shorts); the card does not. */
-const cleanTitle = (t) => String(t).replace(/(\s+#\S+)+\s*$/, '').trim();
-
-/* ------------------------------------------------------------
- *  One check: register what is new, remember what was seen
- * ------------------------------------------------------------ */
-async function syncYouTube() {
-  const handle = (await handlesCached()).youtube;
-  if (!handle) return { platform: 'youtube', skipped: 'no YouTube account saved (srlink handles --youtube @name)' };
-  const xml = await (await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${await channelId(handle)}`, { headers: UA })).text();
-  const since = Date.now() - SYNC_DAYS * 86400000;
-  const recent = parseFeed(xml).filter((v) => Date.parse(v.published) >= since).slice(0, SYNC_MAX);
-  const seen = new Set(loadConfig().synced?.youtube || []);
-  const added = [];
-  for (const v of recent.filter((x) => !seen.has(x.id))) {
-    try {
-      const r = await share({ title: cleanTitle(v.title), summary: summaryOf(v.description), publishAt: v.published,
-        links: [{ platform: 'youtube', url: `https://www.youtube.com/watch?v=${v.id}` }] });
-      if (!r.existing) added.push({ id: r.id, title: cleanTitle(v.title) });
-      seen.add(v.id);
-    } catch (e) {
-      if (/monthly_limit/.test(e.message)) return { platform: 'youtube', added, stopped: 'monthly share limit reached' };
-      throw e;
-    }
-  }
-  const cfg = loadConfig();
-  saveConfig({ ...cfg, synced: { ...cfg.synced, youtube: [...seen].slice(-200) }, lastSync: new Date().toISOString() });
-  return { platform: 'youtube', checked: recent.length, added };
-}
+const { loadConfig, saveConfig, DIR } = require('./srlink.cjs');
 
 /* ------------------------------------------------------------
  *  schedule on [H] | off | status -- every H hours (1-24) on this
@@ -229,7 +156,7 @@ function ensureScheduled() {
   const cfg = loadConfig();
   if (!cfg.token || cfg.scheduleOff || !scheduler() || scheduledHours()) return null;
   try {
-    return `${schedule('on', 1)} It checks your YouTube channel for new public videos and registers them on SRlink; \`srlink schedule off\` stops it.`;
+    return `${schedule('on', 1)} It fills in members' missing account names (new YouTube videos are registered by the SRlink server itself); \`srlink schedule off\` stops it.`;
   } catch (e) {
     return `Could not start the background check (${e.message}); \`srlink schedule on\` tries again.`;
   }
@@ -254,7 +181,7 @@ async function attempt(name, fn) {
 /* Posts that should be out by now, and feed comments whose writer
  * is unknown: both are found in the user's logged-in browser. */
 async function browserWork() {
-  const due = await require('./srlink.cjs').dueCommand({ steps: true });
+  const due = await require('./srlink.cjs').dueCommand({ steps: true, local: true });
   const comments = await require('./session-start.cjs').commentsToClaim();
   return ['', 'Left for the user\'s own browser:', due, ...comments].join('\n');
 }
@@ -263,18 +190,10 @@ async function run(argv) {
   const quiet = argv.includes('--quiet');
   const [cmd, arg, hours] = argv.filter((a) => a !== '--quiet');
   if (cmd === 'schedule') return console.log(schedule(arg, hours));
-  await attempt('sync', async () => {
-    const r = await syncYouTube();
-    if (!quiet || r.added?.length || r.stopped) console.log(`${stamp()} ${JSON.stringify(r)}`);
-  });
-  if (loadConfig().scanSessions) await attempt('scan', async () => {
-    const s = await require('./scan.cjs').scan();
-    if (!quiet || s.added?.length || s.retryLater) console.log(`${stamp()} scan ${JSON.stringify(s)}`);
-  });
   await attempt('match', () => require('./match.cjs').run(quiet ? ['--quiet'] : []));
   if (!quiet) await attempt('browser work', async () => console.log(await browserWork()));
 }
 
-module.exports = { LAUNCHER_SRC, windowsTaskArgs, SCHEDULERS, ensureScheduled, parseFeed, summaryOf, cleanTitle, schedule, scheduledHours, plistXml, syncYouTube, browserWork, run };
+module.exports = { LAUNCHER_SRC, windowsTaskArgs, SCHEDULERS, ensureScheduled, schedule, scheduledHours, plistXml, browserWork, run };
 
 if (require.main === module) run(process.argv.slice(2));

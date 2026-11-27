@@ -46,7 +46,6 @@ node ~/.srlink/src/skills/srlink/scripts/srlink.cjs setup
 What differs between agents:
 
 - Browser steps (publishing, reading comments, checking Rednote / LinkedIn / X / TikTok / Instagram / Reddit posts) need a tool that drives your logged-in Chrome: Claude in Chrome in Claude Code, the Chrome plugin in Codex. Without one, the agent asks you to open the page.
-- The session scan reads Claude Code session logs only.
 - AIs with only the skill have no auto-share hook: the skill registers each post as the last publish step.
 
 ## First run
@@ -56,7 +55,7 @@ Ask your agent "log in to SRlink", or run the steps yourself (`<plugin>` is the 
 1. `node <plugin>/skills/srlink/scripts/srlink.cjs login` prints a link and a code and opens your browser. Sign in at siliconroshi.ai and approve. A token is saved to `~/.srlink/config.json` (mode 600).
 2. `srlink handles --rednote <name> --youtube @<name> [--linkedin <name>] [--x <name>] [--tiktok @<name>] [--instagram <name>] [--reddit u/<name>]` saves your own account names, so other members can verify your support.
 3. Auto-share is on by default; `srlink auto-share off` turns it off (see below).
-   The background YouTube check is on by default as well: every hour it registers your new public videos (macOS launchd, Windows Task Scheduler, Linux crontab). `srlink schedule off` stops it for good; `srlink schedule on [hours]` changes the interval.
+   New public YouTube videos are registered by the SRlink server itself, every 10 minutes, from your channel's public feed: nothing runs on your computer for that. A small background check (on by default, every hour) still fills in members' missing account names. `srlink schedule off` stops it for good; `srlink schedule on [hours]` changes the interval.
 4. `srlink status` to confirm.
 
 Other commands: `share`, `feed`, `mine`, `mark`, `observed`, `log`, `logout`. `login --url <site>` points at a test server; the default is https://www.siliconroshi.ai.
@@ -67,14 +66,14 @@ Most of it happens by itself. Say **"SRlink sync"** to your agent whenever you w
 
 | What | When it is registered |
 |---|---|
-| A new public YouTube video | By itself, every hour, with no agent open |
+| A new public YouTube video (also a scheduled one, once it is public) | By itself, within about 10 minutes, from the SRlink server; your computer can be off |
 | A post you publish in an agent session (any platform) | Right away, by the auto-share hook |
-| A post you scheduled on LinkedIn, X, Rednote, TikTok, Instagram or Reddit | After it goes out, the next time an agent session is open: at the start of a new session, or after the next tool call in a session already open |
+| A post you scheduled on LinkedIn, X, Rednote, TikTok, Instagram or Reddit | 15 minutes after its time SRlink rings your phone: copy the link in the app and paste it on srlink.app (Hand in a link) |
 | Anything still missing | When you say "SRlink sync" |
 
-A scheduled post has no link until its platform publishes it, and those platforms show your posts only to a logged-in browser. So that last step is done in your own Chrome, inside your own session, where you can see it. Nothing drives your browser in the background.
+A scheduled post has no link until its platform publishes it, and those platforms show your posts only to you. So SRlink asks you, once, on your phone. Nothing drives your browser in the background.
 
-"SRlink sync" (`srlink sync`) checks your YouTube channel, scans your sessions if that is on, fills in members' missing account names, then has the agent look in your Chrome for posts that should be out and for comments to match.
+"SRlink sync" (`srlink sync`) fills in members' missing account names, then has the agent look in your Chrome for posts that should be out and for comments to match.
 
 A session that stays open for days keeps working after an upgrade: its hooks run the newest SRlink installed on the computer.
 

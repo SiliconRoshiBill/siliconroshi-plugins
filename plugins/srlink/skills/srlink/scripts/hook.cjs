@@ -163,8 +163,8 @@ function detectScheduled(toolName, inputText, outputText) {
 }
 
 function scheduledNote(p, cli) {
-  return `SRlink: the page says the user just scheduled (or rescheduled) a post on ${p.platform}. A scheduled post is not registered on SRlink; it waits on this machine until it is out. ` +
-    `Not waiting yet: node "${cli}" share --title "<title>" --summary "<3-5 sentences from the post's own text>" --publish-at <the scheduled time> --link ${p.platform}=pending, and keep the waiting id (w<N>) from the reply. The same post scheduled on more platforms (LinkedIn and X at one time) is ONE waiting entry: give every such platform a --link <platform>=pending, or add one later with share --into w<N> --link <platform>=pending (a share with the same title and time joins the waiting entry by itself). ` +
+  return `SRlink: the page says the user just scheduled (or rescheduled) a post on ${p.platform}. Tell SRlink its time, so it can ring the user's phone when it is out (they paste the link on srlink.app). ` +
+    `Not on SRlink yet: node "${cli}" share --title "<title>" --summary "<3-5 sentences from the post's own text>" --publish-at <the scheduled time> --link ${p.platform}=pending, and keep the id (#<N>) from the reply. The same post scheduled on more platforms (LinkedIn and X at one time) is ONE card: give every such platform a --link <platform>=pending (a share with the same title joins that card by itself). ` +
     `Already waiting (node "${cli}" due --upcoming) and the time changed: node "${cli}" reschedule <id> --publish-at <new time>. Tell the user in one line.`;
 }
 const PUBLISH_QUIET_MS = 10 * 60 * 1000;
@@ -218,16 +218,15 @@ const shareNote = (r, s, url) => SHARE_OUTCOME[outcomeOf(r)](s, url, r);
  *  every DUE_REFRESH_MS and handled the same way.
  * ------------------------------------------------------------ */
 const DUE_REFRESH_MS = 30 * 60_000;
-const DUE_REPEAT_MS = 60 * 60_000;
 const waiting = require('./waiting.cjs');
 
+/* Scheduled cards on SRlink are not handed to the AI any more: the
+ * server rings the user's phone to paste the link (owner, 2026-11-27).
+ * Only older entries kept on this machine still come up here. */
 async function dueNote(srlink, seen) {
-  let d = null;
-  try { d = JSON.parse(fs.readFileSync(srlink.DUE_FILE, 'utf8')); } catch { /* none yet */ }
-  if (!d || Date.now() - Date.parse(d.checked_at) > DUE_REFRESH_MS) d = await srlink.due().catch(() => d);
   await srlink.flushWaiting().catch(() => null);
-  const key = (p) => `due:${p.id}:${waiting.isLocal(p.id) ? p.next_check || 'first' : Math.floor(Date.now() / DUE_REPEAT_MS)}`;
-  const items = [...(d?.due || []), ...waiting.toCheck()].filter((p) => !seen.includes(key(p)));
+  const key = (p) => `due:${p.id}:${p.next_check || 'first'}`;
+  const items = waiting.toCheck().filter((p) => !seen.includes(key(p)));
   if (!items.length) return null;
   saveSeen(srlink.DIR, [...seen, ...items.map(key)]);
   /* Handing a post out counts as a look: a session that drops the
@@ -292,7 +291,7 @@ async function handlePosts(event, srlink, cfg) {
     /* Never auto-register an unlisted or private upload (class recordings). */
     if (p.platform === 'youtube') {
       const id = (p.url.match(/(?:[?&]v=|youtu\.be\/|\/shorts\/)([\w-]{11})/) || [])[1];
-      const pub = await require('./scan.cjs').youtubePublic(id).catch(() => null);
+      const pub = await youtubePublic(id).catch(() => null);
       if (!pub) { notes.push(`Not registered on SRlink: ${p.url} is not a public video. Only public posts go on SRlink.`); done.push(p.url); continue; }
     }
     try {
@@ -319,6 +318,14 @@ async function handlePosts(event, srlink, cfg) {
     );
   }
   return notes.join('\n');
+}
+
+/* Only public videos belong on SRlink. oEmbed also answers for
+ * unlisted videos (class recordings, owner 2026-10-28), so read the
+ * watch page: unlisted or not playable (private, removed) is not public. */
+async function youtubePublic(id) {
+  const html = await (await fetch(`https://www.youtube.com/watch?v=${id}`, { headers: { 'user-agent': 'Mozilla/5.0 (srlink-hook)' } })).text();
+  return /"isUnlisted":false/.test(html) && /"playabilityStatus":\{"status":"OK"/.test(html) ? html : null;
 }
 
 module.exports = { detectPosts, detectPublished, publishedNote, detectScheduled, scheduledNote, recordFor, withNamedFiles, namedJsonFiles, handle, shareNote, dueReminder, POST_PATTERNS };

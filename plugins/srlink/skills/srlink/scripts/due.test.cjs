@@ -20,14 +20,10 @@ const event = { tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response:
 const writeDue = (items) => fs.writeFileSync(path.join(home, 'due.json'),
   JSON.stringify({ checked_at: new Date().toISOString(), due: items }));
 
-test('hook: a went-out post is mentioned once an hour, pointing at due --steps, never "ask the user"', async () => {
+test('hook: a scheduled card on SRlink is not handed to the AI; the server rings the phone (2026-11-27)', async () => {
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ token: 't', autoShare: true }));
   writeDue([POST]);
-  const first = await handle(event);
-  assert.match(first, /#91 "Stay in the driver seat" on linkedin/);
-  assert.match(first, /due --steps/);
-  assert.match(first, /without asking the user/);
-  assert.equal(await handle(event), null);   /* not again within the hour */
+  assert.equal(await handle(event), null);
 });
 
 test('steps: profile page, the page script, the time window, both outcomes', () => {

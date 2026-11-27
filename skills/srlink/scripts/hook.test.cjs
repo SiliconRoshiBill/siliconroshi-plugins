@@ -161,7 +161,7 @@ test('detectScheduled: a scheduled post on its own page, through the browser onl
   assert.equal(detectScheduled(chrome, '{"url":"https://www.linkedin.com/in/me/recent-activity/all/"}', 'Publish: scheduled for when the audience is online.'), null);
   const note = scheduledNote({ platform: 'linkedin' }, '/x/srlink.cjs');
   assert.match(note, /--link linkedin=pending/);
-  assert.match(note, /keep the waiting id/);
-  assert.match(note, /not registered on SRlink/);
+  assert.match(note, /keep the id/);
+  assert.match(note, /ring the user's phone/);
   assert.match(note, /reschedule <id>/);
 });
