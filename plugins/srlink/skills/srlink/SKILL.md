@@ -5,6 +5,14 @@ description: SRlink, SiliconRoshi's member network, from any AI that loads skill
 
 # SRlink
 
+## No shell? (Muse, Dot, Dual and other hosted AIs)
+
+If you cannot run commands on the user's computer, skip everything below and do only this:
+- First ask the user to log in to SRlink in their own browser: https://srlink.app/en/login (Chinese users: https://srlink.app/zh/login). You never log in for them.
+- Hand in a post: give the user this link to tap: https://srlink.app/en/submit?url=<the post link, URL-encoded> (Chinese users: /zh/submit). It opens in their browser and hands the post in by itself; if they are not logged in yet, it asks them to log in first and then hands it in.
+- Members' new posts: ask the user to open https://srlink.app/en/feed (or /zh/feed).
+- Only the user's own public posts. Never publish, comment or log in for the user.
+
 Script: `scripts/srlink.cjs` in this skill's own folder, next to this SKILL.md: run `node <skill folder>/scripts/srlink.cjs <command>` (below: `srlink <command>`). In Claude Code the folder is `${CLAUDE_PLUGIN_ROOT}/skills/srlink`; in every other AI use the folder this skill was loaded from (for AIs set up by `srlink setup` that is `~/.srlink/skill`). Node 18+, no dependencies. Every AI on the computer shares one login and config in `~/.srlink/`.
 
 Before acting, say "using the srlink skill". These rules hold for the whole session.
