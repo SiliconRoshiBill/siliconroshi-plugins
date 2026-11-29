@@ -178,12 +178,11 @@ async function attempt(name, fn) {
   }
 }
 
-/* Posts that should be out by now, and feed comments whose writer
- * is unknown: both are found in the user's logged-in browser. */
+/* Feed comments whose writer is unknown: found in the user's
+ * logged-in browser. */
 async function browserWork() {
-  const due = await require('./srlink.cjs').dueCommand({ steps: true, local: true });
   const comments = await require('./session-start.cjs').commentsToClaim();
-  return ['', 'Left for the user\'s own browser:', due, ...comments].join('\n');
+  return ['', 'Left for the user\'s own browser:', ...(comments.length ? comments : ['nothing.'])].join('\n');
 }
 
 async function run(argv) {

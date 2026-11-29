@@ -150,18 +150,26 @@ test('publishedNote: through the browser, fetch the link (Rednote: Copy Link); o
   assert.doesNotMatch(other, /get the link yourself/);
 });
 
-const { detectScheduled, scheduledNote } = require('./hook.cjs');
-
-test('detectScheduled: a scheduled post on its own page, through the browser only', () => {
-  const chrome = 'mcp__claude-in-chrome__computer';
-  assert.deepEqual(detectScheduled(chrome, '{"url":"https://www.linkedin.com/feed/"}', 'Post scheduled for Nov 23, 9:00 AM'), { platform: 'linkedin', scheduled: true });
-  assert.deepEqual(detectScheduled(chrome, '{}', 'https://x.com/home Your post will be sent on Mon, Nov 23 at 9:00 AM'), { platform: 'x', scheduled: true });
-  assert.equal(detectScheduled('Bash', '{}', 'https://x.com Your post was scheduled'), null);
-  assert.equal(detectScheduled(chrome, '{}', 'https://www.linkedin.com/feed/ Start a post'), null);
-  assert.equal(detectScheduled(chrome, '{"url":"https://www.linkedin.com/in/me/recent-activity/all/"}', 'Publish: scheduled for when the audience is online.'), null);
-  const note = scheduledNote({ platform: 'linkedin' }, '/x/srlink.cjs');
-  assert.match(note, /--link linkedin=pending/);
-  assert.match(note, /keep the id/);
-  assert.match(note, /ring the user's phone/);
-  assert.match(note, /reschedule <id>/);
+/* Owner 2026-11-29: SRlink keeps no scheduled cards. */
+test('handle: a scheduled post is not registered, and a "scheduled" page gets no note', async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'srlink-sched-'));
+  process.env.SRLINK_HOME = home;
+  for (const k of Object.keys(require.cache)) if (/srlink\.cjs$|hook\.cjs$|log\.cjs$/.test(k)) delete require.cache[k];
+  const srlink = require('./srlink.cjs');
+  const hook = require('./hook.cjs');
+  srlink.saveConfig({ token: 't' });
+  srlink.feed = async () => ({ posts: [] });
+  let shared = 0;
+  srlink.share = async () => { shared += 1; return { ok: true, id: 1 }; };
+  const url = 'https://x.com/someone/status/456';
+  const later = new Date(Date.now() + 86400_000).toISOString();
+  const event = { tool_input: {}, tool_response: { stdout: JSON.stringify({ title: 'Later', url, publishAt: later }) } };
+  assert.match(await hook.handle(event), /Not registered: SRlink registers a post once it is out/);
+  assert.equal(shared, 0);
+  const page = { tool_name: 'mcp__claude-in-chrome__computer', tool_input: { url: 'https://www.linkedin.com/feed/' }, tool_response: 'Post scheduled for Nov 23, 9:00 AM' };
+  assert.equal(await hook.handle(page), null);
+  fs.rmSync(home, { recursive: true, force: true });
 });

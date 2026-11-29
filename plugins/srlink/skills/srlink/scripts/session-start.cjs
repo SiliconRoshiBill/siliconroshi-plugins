@@ -1,9 +1,6 @@
 // ============================================================
 //  session-start.cjs -- SessionStart hook: hand Claude the work
 //  only a browser can do (Rednote, LinkedIn, X):
-//    - waiting posts that should be out by now (hook.cjs dueReminder),
-//      so a new session looks for them before its first tool call;
-//    - (the session scan is gone: the server registers YouTube, 2026-11-27)
 //    - feed comments on the user's posts whose writer has no handle
 //      there yet: find who wrote it under the post, then claim.
 //  At most one reminder every 6 hours, at most 10 items of each.
@@ -14,7 +11,8 @@
 //  Also turns the background check on for a logged-in user who never
 //  had it (sync.cjs ensureScheduled), refreshes the skill copy other
 //  AIs link to (install.cjs), and once a day looks for a newer SRlink
-//  (upgrade.cjs). Silent when there is nothing.
+//  (upgrade.cjs). Removes the waiting files an older SRlink kept
+//  (srlink.cjs dropOldWaiting). Silent when there is nothing.
 // ============================================================
 
 const path = require('path');
@@ -33,15 +31,15 @@ async function unmatchedForBrowser() {
 }
 
 async function note() {
+  try { srlink.dropOldWaiting(); } catch { /* nothing to remove */ }
   try { require('./install.cjs').refresh(); } catch { /* other AIs keep the old copy */ }
   const upgrade = await require('./upgrade.cjs').check(srlink).catch(() => null);
   if (!loadConfig().token) return upgrade;
   const scheduled = require('./sync.cjs').ensureScheduled();
-  const due = await require('./hook.cjs').dueReminder(srlink).catch(() => null);
   const intro = await require('./intro.cjs').reminder(srlink, path.join(__dirname, 'srlink.cjs')).catch(() => []);
   let own = [];
   own = await require('./own-posts.cjs').reminder(srlink, path.join(__dirname, 'srlink.cjs')).catch(() => []);
-  const first = [upgrade, scheduled && `SRlink: ${scheduled} Tell the user in one line.`, due].filter(Boolean);
+  const first = [upgrade, scheduled && `SRlink: ${scheduled} Tell the user in one line.`].filter(Boolean);
   const lines = [...first, ...await reminders(), ...intro, ...own];
   return lines.length ? lines.join('\n') : null;
 }

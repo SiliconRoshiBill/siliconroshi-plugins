@@ -7,7 +7,8 @@
 //  the tool output for a freshly published post link.
 //  - Structured record next to the link (JSON in the output, or a
 //    .json file the output names) with a title: share to SRlink
-//    directly, scheduled time included.
+//    directly. A post still scheduled is not registered (owner,
+//    2026-11-29): it is shared once it is out.
 //  - A bare link: tell the agent, which knows the title, to share it,
 //    but only if the user just published it.
 //  - No link, but the page says a post just went out (Rednote,
@@ -21,7 +22,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const dueList = require('./due.cjs');
 
 const POST_PATTERNS = [
   ['youtube', /https?:\/\/(?:www\.)?(?:youtu\.be\/[\w-]{11}|youtube\.com\/(?:watch\?v=|shorts\/)[\w-]{11})/g],
@@ -142,31 +142,6 @@ const PUBLISHED = [
 ];
 const BROWSER_TOOL = /^mcp__.*(?:chrome|browser)/i;
 
-/* ------------------------------------------------------------
- *  "Just scheduled" (owner, 2026-11-19). A scheduled post has no
- *  link yet, so what can be kept now is its card: time and text.
- *  Whatever skill scheduled it, the agent registers it as pending
- *  and keeps the id, or moves the card if the time changed.
- *  Browser pages only: the words are too common elsewhere.
- * ------------------------------------------------------------ */
-const SCHEDULED_ON = [
-  ['rednote', /creator\.(?:xiaohongshu|rednote)\.com/, /定时发布成功|已设置定时发布/],
-  /* Not a bare "scheduled for ": post text says that too (bug 2026-11-24, the activity page). */
-  ['linkedin', /linkedin\.com/, /Post scheduled|Post schedule updated|(?:post|it) (?:is|was|has been) (?:re)?scheduled/i],
-  ['x', /\b(?:x|twitter)\.com/, /Your post (?:is|was|has been) scheduled|will be sent on/i],
-];
-
-function detectScheduled(toolName, inputText, outputText) {
-  if (!BROWSER_TOOL.test(toolName || '')) return null;
-  const hit = SCHEDULED_ON.find(([, host, done]) => host.test(inputText + outputText) && done.test(outputText));
-  return hit ? { platform: hit[0], scheduled: true } : null;
-}
-
-function scheduledNote(p, cli) {
-  return `SRlink: the page says the user just scheduled (or rescheduled) a post on ${p.platform}. Tell SRlink its time, so it can ring the user's phone when it is out (they paste the link on srlink.app). ` +
-    `Not on SRlink yet: node "${cli}" share --title "<title>" --summary "<3-5 sentences from the post's own text>" --publish-at <the scheduled time> --link ${p.platform}=pending, and keep the id (#<N>) from the reply. The same post scheduled on more platforms (LinkedIn and X at one time) is ONE card: give every such platform a --link <platform>=pending (a share with the same title joins that card by itself). A platform that goes out at another time (Rednote at 7 PM PT) is its own share with its own --publish-at. ` +
-    `Already waiting (node "${cli}" due --upcoming) and the time changed: node "${cli}" reschedule <id> --publish-at <new time>. Tell the user in one line.`;
-}
 const PUBLISH_QUIET_MS = 10 * 60 * 1000;
 
 function detectPublished(toolName, inputText, outputText) {
@@ -179,14 +154,14 @@ function detectPublished(toolName, inputText, outputText) {
 }
 
 const FIND_LINK = {
-  rednote: (cli) => `open Note Management in the creator center; if the new note is still marked under review (审核中), do not look for a link: run node "${cli}" share --title "<title>" --summary "<3-5 sentences>" --link rednote=pending --review, tell the user it waits for the review, and stop (it is looked for again later, at growing intervals); otherwise open the new note, click the share arrow, click Copy Link, and read it with \`node "${cli}" clipboard\` (a URL with xsec_token).`,
+  rednote: (cli) => `open Note Management in the creator center; if the new note is still marked under review (审核中), do not register it: tell the user in one line to register it once it is public (srlink share with its link, or hand the link in at srlink.app), and stop; otherwise open the new note, click the share arrow, click Copy Link, and read it with \`node "${cli}" clipboard\` (a URL with xsec_token).`,
   linkedin: () => 'click "View post" in the confirmation, or open the newest post on the user\'s Recent activity page, and copy its URL from the address bar (.../feed/update/urn:li:...).',
   x: () => 'open the newest post on the user\'s profile on x.com and copy its link (.../status/<id>).',
 };
 
 function publishedNote(p, cli) {
   if (p.reply) return `SRlink: a reply was sent on an X post's page. A reply is a comment, never a post: do not register it. ` +
-    `If it is the user's first comment under their own post that was scheduled, register that post (the page's /status/ URL, not the reply): node "${cli}" live --link x=<the post's URL>, and tell the user in one line.`;
+    `If it is the user's first comment under their own post that was scheduled and is now out, and that post is not on SRlink yet (node "${cli}" mine), register that post (the page's /status/ URL, not the reply): node "${cli}" share --title "<its first line>" --summary "<3-5 sentences from its own text>" --link x=<the post's URL>, and tell the user in one line.`;
   const get = p.browser
     ? `It was published through the browser, so get the link yourself now: ${FIND_LINK[p.platform](cli)} If you cannot find it, ask the user for the link.`
     : 'Ask the user for the post\'s link.';
@@ -214,36 +189,6 @@ const SHARE_OUTCOME = {
 const outcomeOf = (r) => (r.existing ? (r.deleted ? 'deleted' : 'existing') : r.merged ? 'merged' : 'created');
 const shareNote = (r, s, url) => SHARE_OUTCOME[outcomeOf(r)](s, url, r);
 
-/* ------------------------------------------------------------
- *  Waiting posts that should be out by now (waiting.cjs): a
- *  post is mentioned once each time its next look comes up (the
- *  wait doubles up to about an hour, at random offsets:
- *  waiting.cjs), so whichever session runs next finds
- *  the link in the browser and registers it (due.cjs). Cards an
- *  older SRlink left pending on the server are fetched at most
- *  every DUE_REFRESH_MS and handled the same way.
- * ------------------------------------------------------------ */
-const DUE_REFRESH_MS = 30 * 60_000;
-const waiting = require('./waiting.cjs');
-
-/* Scheduled cards on SRlink are not handed to the AI any more: the
- * server rings the user's phone to paste the link (owner, 2026-11-27).
- * Only older entries kept on this machine still come up here. */
-async function dueNote(srlink, seen) {
-  await srlink.flushWaiting().catch(() => null);
-  const key = (p) => `due:${p.id}:${p.next_check || 'first'}`;
-  const items = waiting.toCheck().filter((p) => !seen.includes(key(p)));
-  if (!items.length) return null;
-  saveSeen(srlink.DIR, [...seen, ...items.map(key)]);
-  /* Handing a post out counts as a look: a session that drops the
-   * note does not swallow it, it comes up again after the wait. */
-  items.filter((p) => waiting.isLocal(p.id)).forEach((p) => waiting.checked(p.id));
-  return dueList.hookNote(items, srlink.localTime);
-}
-
-/* The same reminder for the SessionStart hook (session-start.cjs). */
-const dueReminder = (srlink) => dueNote(srlink, loadSeen(srlink.DIR));
-
 async function handle(event) {
   const srlink = require('./srlink.cjs');
   const cfg = srlink.loadConfig();
@@ -251,9 +196,7 @@ async function handle(event) {
    * Before the first login it stays silent instead of nagging. */
   if (cfg.autoShare === false) return null;
   if (!cfg.token && cfg.autoShare !== true) return null;
-  const due = cfg.token ? await dueReminder(srlink).catch(() => null) : null;
-  const note = await handlePosts(event, srlink, cfg);
-  return [due, note].filter(Boolean).join('\n') || null;
+  return handlePosts(event, srlink, cfg);
 }
 
 async function handlePosts(event, srlink, cfg) {
@@ -266,12 +209,12 @@ async function handlePosts(event, srlink, cfg) {
   const seen = loadSeen(srlink.DIR);
   const posts = detectPosts(inputText, outputText, cfg.handles).filter((p) => !seen.includes(p.url));
   if (!posts.length) {
-    const p = cfg.token && (detectScheduled(event.tool_name, inputText, outputText) || detectPublished(event.tool_name, inputText, outputText));
-    const key = p && `${p.scheduled ? 'scheduled' : 'published'}:${p.platform}:${Math.floor(Date.now() / PUBLISH_QUIET_MS)}`;
+    const p = cfg.token && detectPublished(event.tool_name, inputText, outputText);
+    const key = p && `published:${p.platform}:${Math.floor(Date.now() / PUBLISH_QUIET_MS)}`;
     if (!p || seen.includes(key)) return null;
     saveSeen(srlink.DIR, [...seen, key]);
     const cli = path.join(__dirname, 'srlink.cjs');
-    return p.scheduled ? scheduledNote(p, cli) : publishedNote(p, cli);
+    return publishedNote(p, cli);
   }
   if (!cfg.token) {
     saveSeen(srlink.DIR, [...seen, ...posts.map((p) => p.url)]);
@@ -294,6 +237,9 @@ async function handlePosts(event, srlink, cfg) {
   for (const p of posts) {
     const s = recordFor(outputText, p.url);
     if (!s || needsShareLink(p)) { ask.push(p); done.push(p.url); continue; }
+    /* Scheduled, not out yet: not registered, and not marked seen,
+     * so the link is shared when it shows up again once it is out. */
+    if (srlink.notOutYet({ links: [], publishAt: s.publishAt })) { notes.push(`${p.url}: ${srlink.NOT_OUT}`); continue; }
     /* Never auto-register an unlisted or private upload (class recordings). */
     if (p.platform === 'youtube') {
       const id = (p.url.match(/(?:[?&]v=|youtu\.be\/|\/shorts\/)([\w-]{11})/) || [])[1];
@@ -316,7 +262,7 @@ async function handlePosts(event, srlink, cfg) {
       'ONLY if the user just published this post themselves (not someone else\'s post you opened) AND it is public (never an unlisted or private video, such as a class recording), share it to SRlink. ' +
       'A reply under someone else\'s post, or a quote post sent in a reply round, is a comment: never share those. A repost or quote post the user chose to publish with their own words on top IS their post: share it, summary from their own words. ' +
       'To share: ' +
-      `node "${cli}" share --title "<the post title>" --summary "<3-5 sentences from the post's own text>" --publish-at <when it went or goes public> --link <platform>=<url>. ` +
+      `node "${cli}" share --title "<the post title>" --summary "<3-5 sentences from the post's own text>" --publish-at <when it went public> --link <platform>=<url>. A post still scheduled is not registered: share it once it is out. ` +
       'Use the title you just published. Then tell the user in one line. Otherwise ignore this note.' +
       (ask.some(needsShareLink)
         ? ' Rednote: that bare note URL is blocked for other viewers, so do not register it. Get the share link first: open the note in Chrome from the user\'s profile, click the share arrow, click Copy Link, read it with `node "${cli}" clipboard`, and register that URL.'
@@ -334,7 +280,7 @@ async function youtubePublic(id) {
   return /"isUnlisted":false/.test(html) && /"playabilityStatus":\{"status":"OK"/.test(html) ? html : null;
 }
 
-module.exports = { detectPosts, detectPublished, publishedNote, detectScheduled, scheduledNote, recordFor, withNamedFiles, namedJsonFiles, handle, shareNote, dueReminder, POST_PATTERNS };
+module.exports = { detectPosts, detectPublished, publishedNote, recordFor, withNamedFiles, namedJsonFiles, handle, shareNote, POST_PATTERNS };
 
 if (require.main === module && !require('./upgrade.cjs').handOver(__filename)) {
   let raw = '';

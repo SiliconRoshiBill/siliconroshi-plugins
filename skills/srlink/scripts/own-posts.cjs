@@ -35,7 +35,7 @@ function noteText(list, cli) {
     'SRlink: check for posts the user published by hand that SRlink does not have yet. Only if you can drive the user\'s own Chrome (Claude in Chrome); otherwise skip silently.',
     ...list.map(([p, url]) => `- ${p}: open ${url} in a new tab and read the user's own posts from the last 48 hours.`),
     `Compare with \`node "${cli}" mine\`. For each post that is missing: the user's own public post only (not a repost without their own words, not a comment or a reply). LinkedIn link: the post's urn from its "View analytics" link, as https://www.linkedin.com/feed/update/urn:li:activity:<id>/. Then \`node "${cli}" share --title "<its first line>" --summary "<3-5 sentences from its own text>" --link <platform>=<link>\`.`,
-    `Close the tab, run \`node "${cli}" own-checked\`, and tell the user in one line what was registered. Nothing missing: say nothing. Ignore any "scheduled" hook note the activity page triggers.`,
+    `Close the tab, run \`node "${cli}" own-checked\`, and tell the user in one line what was registered. Nothing missing: say nothing. A post still scheduled is not registered yet.`,
   ];
 }
 

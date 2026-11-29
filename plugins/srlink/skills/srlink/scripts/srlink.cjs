@@ -11,22 +11,14 @@
 //    node srlink.cjs login [--url https://test-site] [--lang en] [--name "Bill's MacBook"]
 //    node srlink.cjs logout | status
 //    node srlink.cjs share --title T [--summary S] [--publish-at WHEN] --link rednote=URL [--link youtube=URL ...]
-//      A post that is not out yet (--link P=pending, a future
-//      --publish-at, or --review while the platform reviews it) goes to
-//      SRlink as a card only its author sees (owner, 2026-11-27); 15
-//      minutes after its time SRlink rings the author's phone to paste
-//      the link on srlink.app. `share --into <id> --link P=URL` fills it
-//      from here too. Older entries kept on this machine (w<N>) still work.
+//      Published posts only (owner, 2026-11-29): a post not out yet
+//      (--link P=pending or a future --publish-at) is not registered;
+//      share it once it is public. `--into <id>` adds links to a card of mine.
 //      --publish-at: ISO with an offset/Z is sent as-is; a bare
 //      "2026-11-01T19:00:00" (no offset) is read in YOUR OWN local
 //      timezone and converted to an absolute UTC instant before it
 //      is sent, so the server never re-interprets it as UTC.
 //    node srlink.cjs auto-share on|off            plugin hook registers my new posts (default on)
-//    node srlink.cjs due [--steps | --upcoming | --missing <id>]
-//                                                waiting posts that should be out by now (due.cjs)
-//    node srlink.cjs reschedule <id> --publish-at WHEN
-//                                                a scheduled post moved: its waiting time moves too
-//    node srlink.cjs live --link <platform>=<url>  a scheduled post is out: fill the card waiting for it (live.cjs)
 //    node srlink.cjs feed
 //    node srlink.cjs mine                        my posts of the last 10 days (to monitor)
 //    node srlink.cjs handles [--rednote NAME --youtube @NAME --linkedin NAME --x NAME --tiktok @NAME --instagram NAME --reddit u/NAME]
@@ -53,7 +45,6 @@ const os = require('os');
 const path = require('path');
 const log = require('./log.cjs');
 const { openUrl, clipboard } = require('./platform.cjs');
-const waiting = require('./waiting.cjs');
 
 const DIR = process.env.SRLINK_HOME || path.join(os.homedir(), '.srlink');
 const CONFIG = path.join(DIR, 'config.json');
@@ -209,9 +200,8 @@ async function status() {
 }
 
 /* links: [{ platform, url }]; platform names may be aliases (rednote, twitter...).
- * publishAt: ISO time for scheduled posts; SRfeed shows them from then on. */
-/* Published posts only (owner, 2026-11-22). into: add the links to
- * that card of mine. */
+ * publishAt: when it went public. Published posts only (owner,
+ * 2026-11-29). into: add the links to that card of mine. */
 async function share({ title, summary, links, publishAt, into }) {
   const body = {
     title: String(title || '').trim().slice(0, 150),
@@ -226,168 +216,19 @@ async function share({ title, summary, links, publishAt, into }) {
 }
 
 /* ------------------------------------------------------------
- *  Not out yet: scheduled, or under the platform's review. It
- *  waits on this machine, never on SRlink (waiting.cjs).
+ *  Not out yet (owner, 2026-11-29): SRlink keeps no scheduled
+ *  cards. A post is registered only once it is public; scheduling
+ *  and reminders belong to the tool that posts it.
  * ------------------------------------------------------------ */
 const isPending = (l) => /^pending$/i.test(l.url);
-const keyed = (l) => ({ platform: platformKey(l.platform), url: l.url });
 const inFuture = (t) => Boolean(t) && Date.parse(toAbsoluteISO(t)) > Date.now();
-const notOutYet = ({ links, publishAt, review }) => Boolean(review) || links.some(isPending) || inFuture(publishAt);
+const notOutYet = ({ links, publishAt }) => links.some(isPending) || inFuture(publishAt);
+const NOT_OUT = 'Not registered: SRlink registers a post once it is out. When it is public, run srlink share with its link (or hand the link in at srlink.app).';
 
-const waitingHint = (p) => `${p.id} waits on this machine, not on SRlink, until it is out` +
-  `${p.review ? ' (under review: looked for again after about 5 minutes, then twice as long each time, up to about an hour)' : ''}. ` +
-  `Out: srlink share --into ${p.id} --link <platform>=<url>. Time changed: srlink reschedule ${p.id} --publish-at <new time>. ` +
-  `Cancelled or rejected: srlink due --missing ${p.id}. If the user schedules posts with their own skill, suggest adding that line to it once.`;
-
-const union = (a, b, key = (x) => x) => [...a, ...b.filter((x) => !a.some((y) => key(y) === key(x)))];
-
-/* A post already waiting for another platform takes this one too. */
-function joinTwin(item, links) {
-  const platforms = union(item.platforms, links.filter(isPending).map((l) => platformKey(l.platform)));
-  const known = union(item.links, links.filter((l) => !isPending(l)).map(keyed), (l) => l.platform);
-  waiting.update(item.id, { platforms, links: known });
-  return { waiting: item.id, joined: true, platforms, next: waitingHint(waiting.get(item.id)) };
-}
-
-function wait({ title, summary, links, publishAt, review }) {
-  const same = waiting.twin({ title, publishAt: toAbsoluteISO(publishAt) });
-  if (same) return joinTwin(same, links);
-  const item = waiting.add({
-    title, summary, review,
-    platforms: links.filter(isPending).map((l) => platformKey(l.platform)),
-    links: links.filter((l) => !isPending(l)).map(keyed),
-    publishAt: toAbsoluteISO(publishAt),
-  });
-  return { waiting: item.id, next: waitingHint(item) };
-}
-
-/* Not out yet (owner, 2026-11-27): the card goes to SRlink now,
- * seen only by its author until a real link fills it. A review has
- * no time of its own: it counts as due in 5 minutes. */
-const REVIEW_MS = 5 * 60_000;
-const serverHint = (r, platforms) => `#${r.id} is on SRlink as a scheduled post only the user sees, until it is out. ` +
-  `15 minutes after its time SRlink rings the user's phone to copy the link in the app and paste it on srlink.app (Hand in a link); nothing else to do now. ` +
-  `Still in this session once it is out: srlink share --into ${r.id} --link <platform>=<url>. Time changed: srlink reschedule ${r.id} --publish-at <new time>. ` +
-  `Cancelled or rejected: srlink due --missing ${r.id}. Tell the user in one line${platforms.length ? ` (waiting for: ${platforms.join(', ')})` : ''}.`;
-
-async function scheduleOnServer(post) {
-  const publishAt = inFuture(post.publishAt) ? post.publishAt : new Date(Date.now() + REVIEW_MS).toISOString();
-  const r = await share({ title: post.title, summary: post.summary, links: post.links, publishAt });
-  return { ...r, scheduled: true, next: serverHint(r, post.links.filter(isPending).map((l) => platformKey(l.platform))) };
-}
-
-/* It is out: register it; what got its link leaves the list. */
-async function shareWaiting(id, { title, summary, links, publishAt }) {
-  if (links.some(isPending)) {   /* one more platform to wait for, nothing out yet */
-    joinTwin(waiting.get(id), links.filter(isPending));
-    links = links.filter((l) => !isPending(l));
-    if (!links.length) { const w = waiting.get(id); return { waiting: id, platforms: w.platforms, next: waitingHint(w) }; }
-  }
-  const item = waiting.get(id);
-  const r = await share({
-    title: title || item.title, summary: summary || item.summary, into: item.card,
-    links: [...item.links, ...links], publishAt: publishAt || item.publish_at,
-  });
-  const filled = links.map((l) => platformKey(l.platform));
-  const left = item.platforms.filter((pl) => !filled.includes(pl));
-  if (left.length) waiting.update(id, { platforms: left, links: [], card: r.id }); else waiting.remove(id);
-  return r;
-}
-
-/* Every link already known (a scheduled YouTube upload): once its
- * time has passed it is registered without anyone's help. */
-async function flushWaiting() {
-  for (const p of waiting.out().filter((x) => !waiting.needsBrowser(x))) {
-    await shareWaiting(p.id, { links: [] }).catch(() => null);
-  }
-}
-
-/* Cards an older SRlink left on the server with a link still pending;
- * kept in ~/.srlink/due.json for the hook (owner, 2026-11-17). */
-const DUE_FILE = path.join(DIR, 'due.json');
-async function due() {
-  const r = await api('GET', '/api/srlink/due', null, authed());
-  if (!r.ok) throw new Error(`due failed: ${r.status} ${r.data.error || ''}`);
-  const out = { checked_at: new Date().toISOString(), due: r.data.due || [] };
-  fs.writeFileSync(DUE_FILE, JSON.stringify(out), { mode: 0o600 });
-  return out;
-}
-
-/* A scheduled post moved on its platform: the card moves with it,
- * so nobody searches for it at the old time (owner, 2026-11-19). */
-async function reschedule(id, publishAt) {
-  const when = toAbsoluteISO(publishAt);
-  if (!/^w?\d+$/.test(String(id)) || !when) throw new Error('usage: reschedule <post id> --publish-at WHEN');
-  const moved = `${id} ${Date.parse(when) > Date.now() ? 'now goes' : 'went'} public ${localTime(when)}.`;
-  if (waiting.isLocal(id)) { waiting.update(id, { publish_at: when }); return moved; }
-  const r = await api('POST', `/api/srlink/posts/${id}/time`, { publish_at: when }, authed());
-  if (!r.ok) throw new Error(`reschedule failed: ${r.status} ${r.data.error || ''}`);
-  await due().catch(() => null);
-  return `#${moved}`;
-}
-
-async function upcoming() {
-  const r = await api('GET', '/api/srlink/due?upcoming=1', null, authed());
-  if (!r.ok) throw new Error(`due failed: ${r.status} ${r.data.error || ''}`);
-  return r.data.due || [];
-}
-
-/* The user cancelled a scheduled post: its card (still without a
- * link, so nobody has seen it) is deleted on SRlink, for every
- * machine. Only such a card: never a post that is out. */
-async function cancel(id) {
-  if (waiting.isLocal(id)) { waiting.remove(id); return `${id} is cancelled and no longer waits. Tell the user in one line.`; }
-  const open = [...(await due()).due, ...(await upcoming())];
-  if (!open.some((p) => String(p.id) === String(id))) throw new Error(`#${id} is not a scheduled post still waiting for its link (see srlink due --upcoming)`);
-  const r = await api('DELETE', `/api/srlink/posts/${id}`, null, authed());
-  if (!r.ok) throw new Error(`cancel failed: ${r.status} ${r.data.error || ''}`);
-  await due().catch(() => null);
-  return `#${id} is cancelled and removed from SRlink. Tell the user in one line.`;
-}
-
-/* These were just handed out to be looked for: each waits longer
- * before its next look (waiting.cjs), and the AI is told when. */
-function nextLook(items) {
-  const ready = new Set(waiting.toCheck().map((p) => p.id));   /* the hook already pushed the others back */
-  const local = items.filter((p) => waiting.isLocal(p.id)).map((p) => (ready.has(p.id) ? waiting.checked(p.id) : p));
-  if (!local.length) return '';
-  const soonest = local.map((p) => p.next_check).sort()[0];
-  return `\n\nStill waiting after this: look again at ${localTime(soonest)} (${soonest}), not before. If this AI has a scheduler, set one wake-up for that time to run srlink due --steps again; otherwise the hook brings it up then.`;
-}
-
-/* live --link P=URL (live.cjs): the post is out and its URL is here;
- * the card waiting for it is found and filled, with its real time. */
-async function live(f) {
-  const { timeOf, pick } = require('./live.cjs');
-  const s = (f.link || [])[0] || '';
-  const platform = platformKey(s.split('=')[0]);
-  const url = s.slice(s.indexOf('=') + 1);
-  if (!platform || !/^https?:\/\//.test(url)) throw new Error('usage: live --link <platform>=<url>');
-  await flushWaiting();
-  const real = timeOf(platform, url);
-  const cards = [...(await due().catch(() => ({ due: [] }))).due, ...await upcoming().catch(() => []), ...waiting.out(), ...waiting.upcoming()];
-  const card = pick(cards, platform, real ?? Date.now());
-  const when = real ? new Date(real).toISOString() : undefined;
-  const links = [{ platform, url }];
-  if (!card) return { matched: false, next: `No scheduled post waits for ${platform} near this time. If this is a new post of the user's own, register it with srlink share; if it is someone else's post, do nothing.` };
-  const r = waiting.isLocal(card.id)
-    ? await shareWaiting(card.id, { title: card.title, links, publishAt: when })
-    : await share({ title: card.title, summary: card.summary, into: card.id, links, publishAt: when });
-  await due().catch(() => null);
-  return { ...r, matched: card.id, title: card.title, next: `Registered on SRlink: "${card.title}" on ${platform}${when ? `, live ${localTime(when)}` : ''}. Tell the user in one line.` };
-}
-
-/* due | due --steps | due --upcoming | due --missing <id> (due.cjs) */
-async function dueCommand(f) {
-  const list = require('./due.cjs');
-  if (f.missing) return cancel(f.missing);
-  await flushWaiting();
-  /* local: only the older entries kept on this machine; scheduled
-   * cards on SRlink ring the user's phone instead (2026-11-27). */
-  const server = f.local ? [] : f.upcoming ? await upcoming().catch(() => []) : (await due().catch(() => ({ due: [] }))).due;
-  const items = [...server, ...(f.upcoming ? waiting.upcoming() : waiting.out())];
-  if (f.steps) return list.allSteps(items, await handlesCached().catch(() => ({})), localTime) + nextLook(items);
-  return JSON.stringify(items.map((p) => ({ ...p, publish_at_local: localTime(p.publish_at) })), null, 2);
+/* Files an older SRlink kept for posts not out yet: removed so
+ * their entries never come back. */
+function dropOldWaiting() {
+  for (const f of ['waiting.json', 'due.json']) fs.rmSync(path.join(DIR, f), { force: true });
 }
 
 async function feed() {
@@ -480,21 +321,16 @@ function flags(argv) {
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const f = flags(rest);
+  dropOldWaiting();
   if (cmd === 'login') return console.log(await login(f.lang === 'en' ? 'en' : 'zh', f.name, f.url));
   if (cmd === 'logout') return console.log(await logout());
   if (cmd === 'status') return console.log(await status());
   if (cmd === 'share') {
     const links = f.link.map((s) => ({ platform: s.split('=')[0], url: s.slice(s.indexOf('=') + 1) }));
-    const post = { title: f.title, summary: f.summary, links, publishAt: f['publish-at'], review: f.review === true };
-    if (waiting.isLocal(f.into)) return console.log(JSON.stringify(await shareWaiting(f.into, post)));
-    if (!f.into && notOutYet(post)) return console.log(JSON.stringify(await scheduleOnServer(post)));
-    const r = await share({ ...post, into: f.into });
-    if (f.into) await due().catch(() => null);   /* the filled post leaves due.json now */
-    return console.log(JSON.stringify(r));
+    const post = { title: f.title, summary: f.summary, links, publishAt: f['publish-at'] };
+    if (notOutYet(post)) return console.log(NOT_OUT);
+    return console.log(JSON.stringify(await share({ ...post, into: f.into })));
   }
-  if (cmd === 'due') return console.log(await dueCommand(f));
-  if (cmd === 'live') return console.log(JSON.stringify(await live(f)));
-  if (cmd === 'reschedule') return console.log(await reschedule(f._[0], f['publish-at']));
   if (cmd === 'auto-share') return console.log(autoShare(f._[0]));
   if (cmd === 'upgrade') return console.log(require('./upgrade.cjs').now());
   if (cmd === 'auto-upgrade') return console.log(require('./upgrade.cjs').autoUpgrade(f._[0], { loadConfig, saveConfig }));
@@ -526,10 +362,10 @@ async function main() {
   if (cmd === 'clipboard') return console.log(clipboard());
   if (cmd === 'setup' || cmd === 'update') return console.log(require('./install.cjs').run([cmd]));
   if (cmd === 'skill') return console.log(require('./install.cjs').run(rest));
-  throw new Error('usage: srlink.cjs login | logout | status | share | due | reschedule | feed | mine | handles | intro | own-checked | observed | mark | auto-share | upgrade | auto-upgrade | sync | schedule | match | claim | log | clipboard | setup | update | skill');
+  throw new Error('usage: srlink.cjs login | logout | status | share | feed | mine | handles | intro | own-checked | observed | mark | auto-share | upgrade | auto-upgrade | sync | schedule | match | claim | log | clipboard | setup | update | skill');
 }
 
-module.exports = { api, authed, share, scheduleOnServer, mine, due, dueCommand, nextLook, wait, shareWaiting, flushWaiting, notOutYet, waitingHint, DUE_FILE, feed, known, handles, handlesCached, platformKey, loadConfig, saveConfig, DIR, toISO, localTime, toAbsoluteISO, commentItems, flags, mark, LIKES_OFF };
+module.exports = { api, authed, share, notOutYet, NOT_OUT, dropOldWaiting, feed, known, handles, handlesCached, platformKey, loadConfig, saveConfig, DIR, toISO, localTime, toAbsoluteISO, commentItems, flags, mark, LIKES_OFF };
 
 if (require.main === module) {
   main().catch((err) => {

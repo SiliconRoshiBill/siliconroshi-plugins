@@ -73,12 +73,30 @@ test('mark liked: answered locally, nothing sent to the server', async () => {
   assert.deepEqual(await mark(7, 'liked', true), { ok: true, ignored: LIKES_OFF });
 });
 
-test('a scheduled share tells the AI the waiting id and the reschedule line', () => {
-  const { waitingHint } = require('./srlink.cjs');
-  const hint = waitingHint({ id: 'w6', review: false });
-  assert.match(hint, /w6 waits on this machine, not on SRlink/);
-  assert.match(hint, /srlink share --into w6/);
-  assert.match(hint, /srlink reschedule w6 --publish-at/);
-  assert.match(hint, /srlink due --missing w6/);
-  assert.match(waitingHint({ id: 'w7', review: true }), /twice as long each time, up to about an hour/);
+// ------------------------------------------------------------
+//  No scheduled cards (owner, 2026-11-29): only a post that is out
+//  is registered; the old waiting files are removed.
+// ------------------------------------------------------------
+test('share: a future time or a pending link is not out yet', () => {
+  const { notOutYet } = require('./srlink.cjs');
+  const later = new Date(Date.now() + 3600_000).toISOString();
+  const url = [{ platform: 'x', url: 'https://x.com/a/status/1' }];
+  assert.equal(notOutYet({ links: url, publishAt: later }), true);
+  assert.equal(notOutYet({ links: [{ platform: 'x', url: 'pending' }] }), true);
+  assert.equal(notOutYet({ links: url, publishAt: '2026-01-01T00:00:00Z' }), false);
+  assert.equal(notOutYet({ links: url }), false);
+});
+
+test('share CLI: a scheduled post prints the one line, registers nothing, exits 0; old waiting files go', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { execFileSync } = require('child_process');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'srlink-notout-'));
+  for (const f of ['waiting.json', 'due.json']) fs.writeFileSync(path.join(home, f), '{}');
+  const out = execFileSync(process.execPath, [path.join(__dirname, 'srlink.cjs'), 'share', '--title', 'T', '--link', 'x=pending'],
+    { env: { ...process.env, SRLINK_HOME: home }, encoding: 'utf8' });
+  assert.match(out, /^Not registered: SRlink registers a post once it is out\./);
+  assert.equal(fs.existsSync(path.join(home, 'waiting.json')) || fs.existsSync(path.join(home, 'due.json')), false);
+  fs.rmSync(home, { recursive: true, force: true });
 });

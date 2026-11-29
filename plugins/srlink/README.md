@@ -68,12 +68,12 @@ Most of it happens by itself. Say **"SRlink sync"** to your agent whenever you w
 |---|---|
 | A new public YouTube video (also a scheduled one, once it is public) | By itself, within about 10 minutes, from the SRlink server; your computer can be off |
 | A post you publish in an agent session (any platform) | Right away, by the auto-share hook |
-| A post you scheduled on LinkedIn, X, Rednote, TikTok, Instagram or Reddit | 15 minutes after its time SRlink rings your phone: copy the link in the app and paste it on srlink.app (Hand in a link) |
+| A post you scheduled on LinkedIn, X, Rednote, TikTok, Instagram or Reddit | Once it is out: your agent shares it when it goes live (for example when it writes the first comment), or you hand the link in at srlink.app |
 | Anything still missing | When you say "SRlink sync" |
 
-A scheduled post has no link until its platform publishes it, and those platforms show your posts only to you. So SRlink asks you, once, on your phone. Nothing drives your browser in the background.
+SRlink registers a post once it is out; it keeps no scheduled posts. Reminders for a scheduled post come from the tool you scheduled it with. Nothing drives your browser in the background.
 
-"SRlink sync" (`srlink sync`) fills in members' missing account names, then has the agent look in your Chrome for posts that should be out and for comments to match.
+"SRlink sync" (`srlink sync`) fills in members' missing account names, then has the agent look in your Chrome for comments to match.
 
 A session that stays open for days keeps working after an upgrade: its hooks run the newest SRlink installed on the computer.
 
