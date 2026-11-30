@@ -28,7 +28,7 @@
 //    node srlink.cjs schedule on [H]|off|status  ...and every H hours (1-24) here
 //                                                my posts found in my Claude sessions
 //    node srlink.cjs match                       fill readers' missing handles from their comments
-//    node srlink.cjs claim <postId> <personId> <platform> <handle>
+//    node srlink.cjs found <postId> <personId> <platform> <handle>   (old name: claim)
 //    node srlink.cjs log [N]                     last N server requests (~/.srlink/logs)
 //    node srlink.cjs clipboard                   print the clipboard (macOS, Windows, Linux)
 //    node srlink.cjs setup | update              install the skill in every AI here (install.cjs)
@@ -357,12 +357,12 @@ async function main() {
   /* Retired 2026-11-27: the server registers new YouTube videos itself. */
   if (cmd === 'scan') return console.log('Nothing to do: the SRlink server registers new YouTube videos by itself now.');
   if (cmd === 'match') return require('./match.cjs').run(rest);
-  if (cmd === 'claim') return require('./match.cjs').run(['claim', ...f._]);
+  if (cmd === 'found' || cmd === 'claim') return require('./match.cjs').run(['claim', ...f._]);
   if (cmd === 'log') return console.log(log.tail(Number(f._[0]) || 20));
   if (cmd === 'clipboard') return console.log(clipboard());
   if (cmd === 'setup' || cmd === 'update') return console.log(require('./install.cjs').run([cmd]));
   if (cmd === 'skill') return console.log(require('./install.cjs').run(rest));
-  throw new Error('usage: srlink.cjs login | logout | status | share | feed | mine | handles | intro | own-checked | observed | mark | auto-share | upgrade | auto-upgrade | sync | schedule | match | claim | log | clipboard | setup | update | skill');
+  throw new Error('usage: srlink.cjs login | logout | status | share | feed | mine | handles | intro | own-checked | observed | mark | auto-share | upgrade | auto-upgrade | sync | schedule | match | found | log | clipboard | setup | update | skill');
 }
 
 module.exports = { api, authed, share, notOutYet, NOT_OUT, dropOldWaiting, feed, known, handles, handlesCached, platformKey, loadConfig, saveConfig, DIR, toISO, localTime, toAbsoluteISO, commentItems, flags, mark, LIKES_OFF };
