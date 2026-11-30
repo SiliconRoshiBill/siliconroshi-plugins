@@ -24,8 +24,9 @@
 //    node srlink.cjs handles [--rednote NAME --youtube @NAME --linkedin NAME --x NAME --tiktok @NAME --instagram NAME --reddit u/NAME]
 //    node srlink.cjs observed --url URL --platform P [--comment "HANDLE[@ISO] :: TEXT" ...]
 //    node srlink.cjs mark <postId> commented|skipped [--off] [--text "the comment"]
-//    node srlink.cjs broadcast <words ...> [--send]   say one line to my followers:
-//                                                without --send only shows who would get it
+//    node srlink.cjs broadcast <words ...> [--to EMAIL] [--send]   say one line to my followers
+//                                                (--to: a test to that one follower); without
+//                                                --send only shows who would get it
 //    node srlink.cjs sync                        sync everything now; lists what is left for the browser
 //    node srlink.cjs schedule on [H]|off|status  ...and every H hours (1-24) here
 //                                                my posts found in my Claude sessions
@@ -312,17 +313,19 @@ async function mark(postId, action, on, text) {
 const BROADCAST_ERRORS = {
   empty: 'Nothing to send: write the message after "broadcast".',
   too_long: 'Too long: 200 characters at most.',
-  daily_limit: 'Already sent one in the last 24 hours: one message a day.',
+  daily_limit: 'Limit reached: one message a day (five tests a day with --to).',
+  not_follower: 'That email is not one of your followers.',
 };
 
-async function broadcast(words, send) {
+async function broadcast(words, send, to) {
   const text = [].concat(words || []).join(' ').trim();
   if (!text) throw new Error(BROADCAST_ERRORS.empty);
   if ([...text].length > 200) throw new Error(BROADCAST_ERRORS.too_long);
-  const r = await api('POST', '/api/srlink/broadcasts', send ? { text } : { text, preview: true }, authed());
+  const body = { text, ...(to ? { to } : {}), ...(send ? {} : { preview: true }) };
+  const r = await api('POST', '/api/srlink/broadcasts', body, authed());
   if (!r.ok) throw new Error(BROADCAST_ERRORS[r.data.error] || `broadcast failed: ${r.status} ${r.data.error || ''}`);
-  return send ? { sent: true, text, followers: r.data.followers }
-    : { sent: false, text, followers: r.data.followers, next: 'Show the user the text and the follower count; after they say send, run again with --send.' };
+  return send ? { sent: true, text, ...(to ? { test_to: to } : {}), followers: r.data.followers }
+    : { sent: false, text, ...(to ? { test_to: to } : {}), followers: r.data.followers, next: 'Show the user the text and the follower count; after they say send, run again with --send.' };
 }
 
 /* The plugin hook stays silent unless this is on. */
@@ -380,7 +383,12 @@ async function main() {
   if (cmd === 'intro') return console.log(JSON.stringify(await require('./intro.cjs').run(module.exports, f)));
   if (cmd === 'observed') return console.log(JSON.stringify(await observed(f.url, f.platform, f.comment)));
   /* Every word is the message; --send anywhere means send. */
-  if (cmd === 'broadcast') return console.log(JSON.stringify(await broadcast(rest.filter((a) => a !== '--send'), rest.includes('--send'))));
+  if (cmd === 'broadcast') {
+    const i = rest.indexOf('--to');
+    const to = i >= 0 ? rest[i + 1] : undefined;
+    const words = rest.filter((a, k) => a !== '--send' && (i < 0 || (k !== i && k !== i + 1)));
+    return console.log(JSON.stringify(await broadcast(words, rest.includes('--send'), to)));
+  }
   if (cmd === 'mark') return console.log(JSON.stringify(await mark(f._[0], f._[1], f.off !== true, typeof f.text === 'string' ? f.text : undefined)));
   if (cmd === 'sync') return require('./sync.cjs').run(rest);
   if (cmd === 'schedule') return require('./sync.cjs').run(['schedule', ...rest]);
