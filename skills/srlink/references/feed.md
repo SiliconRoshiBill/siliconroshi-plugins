@@ -16,8 +16,8 @@ SRlink counts comments only: each comment is 1 point in SRscore, and likes are n
 
 Run when the user asks ("check comments", "who supported me"), or daily if they set up a schedule.
 1. `srlink mine` → the user's posts of the last 10 days with their links.
-2. For each link, open it in Chrome and read the commenters' account names, with times if shown.
-3. Report per link: `srlink observed --url <link> --platform <rednote|youtube|linkedin|x|tiktok|instagram|reddit> --comment "<name>@<ISO time>" ...`
+2. For each link, open it in Chrome and read each comment: the account name, the time if shown, and the text word for word.
+3. Report per link: `srlink observed --url <link> --platform <rednote|youtube|linkedin|x|tiktok|instagram|reddit> --comment "<name>@<ISO time> :: <comment text>" ...`
 4. Tell the user who was verified (`matched`) and how many other commenters there were. Suggest replies to new comments if they want.
 
-Privacy: the server keeps only commenters who are SRlink members (matched by their account names); everyone else is counted and dropped. Do not keep comment text or other people's names anywhere else.
+Privacy: the server keeps only commenters who are SRlink members (matched by their account names); everyone else is counted and dropped, text included. A member's real comment text replaces the draft SRlink kept. Do not keep comment text or other people's names anywhere else.

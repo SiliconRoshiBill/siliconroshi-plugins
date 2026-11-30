@@ -65,6 +65,10 @@ test('observed: only comments are reported, with their time when given', () => {
     { handle: 'bo', kind: 'comment', at: '2026-11-01T10:00:00Z' },
     { handle: 'cy', kind: 'comment', at: undefined },
   ]);
+  assert.deepEqual(commentItems(['Bo Li@2026-11-01T10:00:00Z :: Love the 3 steps :: really', 'cy :: ']), [
+    { handle: 'Bo Li', kind: 'comment', at: '2026-11-01T10:00:00Z', text: 'Love the 3 steps :: really' },
+    { handle: 'cy', kind: 'comment', at: undefined },
+  ]);
   assert.deepEqual(flags(['--comment', 'bo', '--like', 'cy']).comment, ['bo']);
   assert.equal(Array.isArray(flags(['--like', 'cy']).like), false);
 });

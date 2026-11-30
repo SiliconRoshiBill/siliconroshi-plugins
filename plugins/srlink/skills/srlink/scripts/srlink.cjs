@@ -22,7 +22,7 @@
 //    node srlink.cjs feed
 //    node srlink.cjs mine                        my posts of the last 10 days (to monitor)
 //    node srlink.cjs handles [--rednote NAME --youtube @NAME --linkedin NAME --x NAME --tiktok @NAME --instagram NAME --reddit u/NAME]
-//    node srlink.cjs observed --url URL --platform P [--comment HANDLE[@ISO] ...]
+//    node srlink.cjs observed --url URL --platform P [--comment "HANDLE[@ISO] :: TEXT" ...]
 //    node srlink.cjs mark <postId> commented|skipped [--off] [--text "the comment"]
 //    node srlink.cjs sync                        sync everything now; lists what is left for the browser
 //    node srlink.cjs schedule on [H]|off|status  ...and every H hours (1-24) here
@@ -274,9 +274,16 @@ async function handlesCached() {
  * ------------------------------------------------------------ */
 const LIKES_OFF = 'SRlink counts comments only; likes are not recorded';
 
-/* "<handle>@<ISO time>" -> one observed comment for the server. */
+/* "<handle>[@<ISO time>][ :: <what they wrote>]" -> one observed
+ * comment. The text (owner, 2026-11-30) replaces the draft SRlink
+ * kept, so a member's history shows what they really posted. */
 function commentItems(comments) {
-  return comments.map((c) => { const [handle, at] = String(c).split(/@(?=\d{4}-)/); return { handle, kind: 'comment', at }; });
+  return comments.map((c) => {
+    const [who, ...said] = String(c).split(' :: ');
+    const [handle, at] = who.split(/@(?=\d{4}-)/);
+    const text = said.join(' :: ').trim();
+    return { handle: handle.trim(), kind: 'comment', at, ...(text ? { text } : {}) };
+  });
 }
 
 /* Who commented on one of my posts, as read on the platform.

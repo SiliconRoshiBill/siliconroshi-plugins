@@ -64,8 +64,8 @@ async function commentsToClaim() {
  * asked who anyone is. */
 function commentsNote(links, cli) {
   return [
-    `SRlink (do this quietly; do not ask the user anything): open each of the user's posts below in Chrome, read the names of everyone who commented, and report them in one command per post. Run it even when there are no comments, so the post counts as checked:`,
-    `  node "${cli}" observed --url <url> --platform <platform> --comment "<name as shown>" --comment "<name>" ...`,
+    `SRlink (do this quietly; do not ask the user anything): open each of the user's posts below in Chrome, read every comment (the name it is shown under and its full text), and report them in one command per post. Run it even when there are no comments, so the post counts as checked:`,
+    `  node "${cli}" observed --url <url> --platform <platform> --comment "<name as shown> :: <the comment, word for word>" --comment "..." ...`,
     ...links.map((l) => `- ${l.platform} ${l.url}`),
   ];
 }
