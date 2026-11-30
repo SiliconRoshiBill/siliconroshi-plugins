@@ -282,7 +282,7 @@ function commentItems(comments) {
 /* Who commented on one of my posts, as read on the platform.
  * The server keeps only matches to SRlink members. */
 async function observed(url, platform, comments) {
-  const items = commentItems(comments);
+  const items = commentItems([].concat(comments || []));
   const r = await api('POST', '/api/srlink/observed', { url, platform: platformKey(platform), items }, authed());
   if (!r.ok) throw new Error(`observed failed: ${r.status} ${r.data.error || ''}`);
   return r.data;
