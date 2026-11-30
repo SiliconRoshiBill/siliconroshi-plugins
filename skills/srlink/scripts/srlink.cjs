@@ -24,6 +24,8 @@
 //    node srlink.cjs handles [--rednote NAME --youtube @NAME --linkedin NAME --x NAME --tiktok @NAME --instagram NAME --reddit u/NAME]
 //    node srlink.cjs observed --url URL --platform P [--comment "HANDLE[@ISO] :: TEXT" ...]
 //    node srlink.cjs mark <postId> commented|skipped [--off] [--text "the comment"]
+//    node srlink.cjs broadcast <words ...> [--send]   say one line to my followers:
+//                                                without --send only shows who would get it
 //    node srlink.cjs sync                        sync everything now; lists what is left for the browser
 //    node srlink.cjs schedule on [H]|off|status  ...and every H hours (1-24) here
 //                                                my posts found in my Claude sessions
@@ -304,6 +306,25 @@ async function mark(postId, action, on, text) {
   return r.data;
 }
 
+/* A message to my followers (owner, 2026-11-30): their phones ring
+ * once (the feed does not show it). Without send it only counts who
+ * would get it, so the user sees the words and the number first. */
+const BROADCAST_ERRORS = {
+  empty: 'Nothing to send: write the message after "broadcast".',
+  too_long: 'Too long: 200 characters at most.',
+  daily_limit: 'Already sent one in the last 24 hours: one message a day.',
+};
+
+async function broadcast(words, send) {
+  const text = [].concat(words || []).join(' ').trim();
+  if (!text) throw new Error(BROADCAST_ERRORS.empty);
+  if ([...text].length > 200) throw new Error(BROADCAST_ERRORS.too_long);
+  const r = await api('POST', '/api/srlink/broadcasts', send ? { text } : { text, preview: true }, authed());
+  if (!r.ok) throw new Error(BROADCAST_ERRORS[r.data.error] || `broadcast failed: ${r.status} ${r.data.error || ''}`);
+  return send ? { sent: true, text, followers: r.data.followers }
+    : { sent: false, text, followers: r.data.followers, next: 'Show the user the text and the follower count; after they say send, run again with --send.' };
+}
+
 /* The plugin hook stays silent unless this is on. */
 function autoShare(mode) {
   if (mode !== 'on' && mode !== 'off') {
@@ -358,6 +379,8 @@ async function main() {
   if (cmd === 'own-checked') return console.log(JSON.stringify(require('./own-posts.cjs').checked(module.exports)));
   if (cmd === 'intro') return console.log(JSON.stringify(await require('./intro.cjs').run(module.exports, f)));
   if (cmd === 'observed') return console.log(JSON.stringify(await observed(f.url, f.platform, f.comment)));
+  /* Every word is the message; --send anywhere means send. */
+  if (cmd === 'broadcast') return console.log(JSON.stringify(await broadcast(rest.filter((a) => a !== '--send'), rest.includes('--send'))));
   if (cmd === 'mark') return console.log(JSON.stringify(await mark(f._[0], f._[1], f.off !== true, typeof f.text === 'string' ? f.text : undefined)));
   if (cmd === 'sync') return require('./sync.cjs').run(rest);
   if (cmd === 'schedule') return require('./sync.cjs').run(['schedule', ...rest]);
@@ -369,10 +392,10 @@ async function main() {
   if (cmd === 'clipboard') return console.log(clipboard());
   if (cmd === 'setup' || cmd === 'update') return console.log(require('./install.cjs').run([cmd]));
   if (cmd === 'skill') return console.log(require('./install.cjs').run(rest));
-  throw new Error('usage: srlink.cjs login | logout | status | share | feed | mine | handles | intro | own-checked | observed | mark | auto-share | upgrade | auto-upgrade | sync | schedule | match | found | log | clipboard | setup | update | skill');
+  throw new Error('usage: srlink.cjs login | logout | status | share | feed | mine | handles | intro | own-checked | observed | broadcast | mark | auto-share | upgrade | auto-upgrade | sync | schedule | match | found | log | clipboard | setup | update | skill');
 }
 
-module.exports = { api, authed, share, notOutYet, NOT_OUT, dropOldWaiting, feed, known, handles, handlesCached, platformKey, loadConfig, saveConfig, DIR, toISO, localTime, toAbsoluteISO, commentItems, flags, mark, LIKES_OFF };
+module.exports = { api, authed, share, notOutYet, NOT_OUT, dropOldWaiting, feed, known, handles, handlesCached, platformKey, loadConfig, saveConfig, DIR, toISO, localTime, toAbsoluteISO, commentItems, flags, mark, broadcast, LIKES_OFF };
 
 if (require.main === module) {
   main().catch((err) => {

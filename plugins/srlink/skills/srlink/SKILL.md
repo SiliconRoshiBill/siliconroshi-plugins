@@ -1,6 +1,6 @@
 ---
 name: srlink
-description: SRlink, SiliconRoshi's member network, from any AI that loads skills (Claude Code, Codex, Gemini CLI, Antigravity, Cursor, Copilot, WorkBuddy, Grok and more). Log in once; publish posts to YouTube, Rednote, X, TikTok, Instagram and Reddit through the user's Chrome (or let the user's own posting skill do it); register every published post on SRlink; read the SRfeed with AI comment drafts and help the user comment; monitor the user's own posts to verify who supported them. Use for "SRlink", "srpost", "post to YouTube / Rednote / TikTok / Instagram / Reddit", "share to SRlink", "SRfeed", "check comments", "install SRlink in Cursor / another AI", or right after the user publishes a post anywhere.
+description: SRlink, SiliconRoshi's member network, from any AI that loads skills (Claude Code, Codex, Gemini CLI, Antigravity, Cursor, Copilot, WorkBuddy, Grok and more). Log in once; publish posts to YouTube, Rednote, X, TikTok, Instagram and Reddit through the user's Chrome (or let the user's own posting skill do it); register every published post on SRlink; read the SRfeed with AI comment drafts and help the user comment; monitor the user's own posts to verify who supported them. Use for "SRlink", "srpost", "post to YouTube / Rednote / TikTok / Instagram / Reddit", "share to SRlink", "SRfeed", "check comments", "srlink broadcast", "tell my followers", "install SRlink in Cursor / another AI", or right after the user publishes a post anywhere.
 ---
 
 # SRlink
@@ -29,6 +29,7 @@ Read the reference named in the last column before the first command of that kin
 | scheduled a post, or it is under the platform's review (not out yet) | nothing on SRlink yet: a post is registered once it is out. Scheduling and reminders belong to the tool that posts it | [publish](references/publish.md) |
 | a scheduled post is out (you just wrote the first comment under it, or opened it) | `srlink share --title ... --summary ... --publish-at <when it went public> --link <platform>=<the post's URL>` if `srlink mine` does not have it yet. A comment or reply is never registered as a post | [publish](references/publish.md) |
 | SRfeed, comment on members' posts | `srlink feed` → user picks a draft → `srlink mark` | [feed](references/feed.md) |
+| "srlink broadcast hello from Bill", tell / notify my followers | `srlink broadcast <words>` (shows the text and how many followers get it), show both to the user, and only after they say send: `srlink broadcast <same words> --send`. One a day, 200 characters; followers who turned Ring on get it on their phone, at 8 am if sent at night (the feed does not show it) | — |
 | "check comments", who supported me | `srlink mine` → read in Chrome → `srlink observed` | [feed](references/feed.md) |
 | "SRlink" or "SRlink sync" right after publishing, sync my posts, "why is my post not on SRlink yet" | look through this session for posts the user published that are not registered yet (`srlink mine`) and register them with `srlink share`; then `srlink sync` | [automation](references/automation.md) |
 | background check, missing handles, "did my YouTube video get on SRlink" | `srlink schedule`, `srlink match` (YouTube is registered by the server) | [automation](references/automation.md) |
@@ -75,6 +76,6 @@ Where SRlink is installed as a plugin (Claude Code, Codex, Gemini CLI) a hook wa
 
 ## Red lines
 
-- Never publish or comment without the user's approval of that one item.
+- Never publish, comment or broadcast without the user's approval of that one item.
 - Never log in to a platform for the user, never ask for or print a password, cookie or the SRlink token.
 - Never register someone else's post or a non-public video on SRlink.

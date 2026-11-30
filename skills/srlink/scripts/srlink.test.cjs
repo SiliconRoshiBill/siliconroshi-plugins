@@ -104,3 +104,9 @@ test('share CLI: a scheduled post prints the one line, registers nothing, exits 
   assert.equal(fs.existsSync(path.join(home, 'waiting.json')) || fs.existsSync(path.join(home, 'due.json')), false);
   fs.rmSync(home, { recursive: true, force: true });
 });
+
+test('broadcast: empty or too long never reaches the server', async () => {
+  const { broadcast } = require('./srlink.cjs');
+  await assert.rejects(broadcast([' '], false), /Nothing to send/);
+  await assert.rejects(broadcast(['x'.repeat(201)], true), /200 characters/);
+});
