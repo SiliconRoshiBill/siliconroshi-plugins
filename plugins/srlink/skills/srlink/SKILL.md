@@ -1,6 +1,6 @@
 ---
 name: srlink
-description: SRlink, SiliconRoshi's member network, from any AI that loads skills (Claude Code, Codex, Gemini CLI, Cursor, Copilot, WorkBuddy, Grok and more). Log in once; publish posts to YouTube, Rednote, X, TikTok, Instagram and Reddit through the user's Chrome (or let the user's own posting skill do it); register every published post on SRlink; read the SRfeed with AI comment drafts and help the user comment; monitor the user's own posts to verify who supported them. Use for "SRlink", "srpost", "post to YouTube / Rednote / TikTok / Instagram / Reddit", "share to SRlink", "SRfeed", "check comments", "install SRlink in Cursor / another AI", or right after the user publishes a post anywhere.
+description: SRlink, SiliconRoshi's member network, from any AI that loads skills (Claude Code, Codex, Gemini CLI, Antigravity, Cursor, Copilot, WorkBuddy, Grok and more). Log in once; publish posts to YouTube, Rednote, X, TikTok, Instagram and Reddit through the user's Chrome (or let the user's own posting skill do it); register every published post on SRlink; read the SRfeed with AI comment drafts and help the user comment; monitor the user's own posts to verify who supported them. Use for "SRlink", "srpost", "post to YouTube / Rednote / TikTok / Instagram / Reddit", "share to SRlink", "SRfeed", "check comments", "install SRlink in Cursor / another AI", or right after the user publishes a post anywhere.
 ---
 
 # SRlink
@@ -35,7 +35,7 @@ Read the reference named in the last column before the first command of that kin
 | "update my intro", the weekly intro note at session start | `srlink intro`, then `srlink intro --set "<text>"` or `srlink intro --keep` | [automation](references/automation.md) |
 | "is it on SRlink?", something went wrong | `srlink mine`, then `srlink log 20` | [log](references/log.md) |
 | status | `srlink status` (login, auto-share, background check) and `srlink skill` (which AIs have it) | — |
-| install in Cursor / Copilot / WorkBuddy / Grok / another AI | `srlink setup`; for an AI not found: `srlink skill link <its skills folder>` | — |
+| install in Antigravity / Cursor / Copilot / WorkBuddy / Grok / another AI | `srlink setup`; for an AI not found: `srlink skill link <its skills folder>` | — |
 | "upgrade SRlink", update | Claude Code plugin: `srlink upgrade`, then restart Claude Code. Other AIs: `srlink update`. A newer version is checked once a day and installed in the background (`srlink auto-upgrade off` turns that into a reminder) | — |
 | uninstall | `srlink skill remove --dry-run`, show it, then `srlink skill remove` once they agree; `srlink schedule off` and `srlink logout` only if they ask | — |
 

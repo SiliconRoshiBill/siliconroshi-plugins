@@ -1,6 +1,6 @@
 // ============================================================
 //  srlink — SRlink from any AI with skills (Claude Code, Codex,
-//  Gemini CLI, Cursor, Copilot, WorkBuddy, Grok ...).
+//  Gemini CLI, Antigravity, Cursor, Copilot, WorkBuddy, Grok ...).
 //
 //  Login works like `wrangler login`: the terminal shows a code
 //  and a link; you approve in the browser; a token is saved to

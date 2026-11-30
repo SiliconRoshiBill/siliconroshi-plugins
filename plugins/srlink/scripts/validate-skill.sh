@@ -31,7 +31,7 @@ for ref in setup publish feed automation log; do
   check "skill: references/$ref.md exists" test -s "skills/srlink/references/$ref.md"
 done
 check "skill: lean core (<= 120 lines)" test "$(wc -l < "$skill")" -le 120
-for ai in cursor github-copilot workbuddy grok; do
+for ai in antigravity cursor github-copilot workbuddy grok; do
   check "install: agent table has $ai" grep -qF "['$ai'," skills/srlink/scripts/install.cjs
 done
 check "hook: uses plugin root"   grep -qF '${CLAUDE_PLUGIN_ROOT}/skills/srlink/scripts/hook.cjs' hooks/hooks.json

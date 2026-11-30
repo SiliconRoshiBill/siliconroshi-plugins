@@ -34,7 +34,7 @@ gemini extensions install https://github.com/SiliconRoshiBill/siliconroshi-plugi
 
 Open a new session in that agent afterwards.
 
-Cursor, GitHub Copilot, WorkBuddy, Grok, Windsurf, OpenCode (skill only, no hook):
+Antigravity, Cursor, GitHub Copilot, WorkBuddy, Grok, Windsurf, OpenCode (skill only, no hook):
 
 ```bash
 git clone --depth 1 https://github.com/SiliconRoshiBill/siliconroshi-plugins.git ~/.srlink/src

@@ -30,6 +30,14 @@ test('setup: links every AI found, skips AIs not on this computer', () => {
   assert.ok(fs.lstatSync(at('.cursor/skills/srlink')).isSymbolicLink());
 });
 
+test('setup: Antigravity gets one link, in ~/.gemini/config/skills', () => {
+  mk('.gemini/antigravity');
+  const { rows } = install.setup();
+  assert.ok(rows.some((r) => r.agent === 'antigravity' && ['linked', 'ok'].includes(r.how)), JSON.stringify(rows));
+  assert.match(skillOf('.gemini/config/skills'), /^name: srlink$/m);
+  assert.equal(fs.existsSync(at('.gemini/antigravity/skills/srlink')), false);
+});
+
 test('setup: an AI with the plugin keeps only the plugin (no second copy)', () => {
   mk('.gemini/extensions/srlink');
   mk('.claude/plugins');

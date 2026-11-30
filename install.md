@@ -20,7 +20,7 @@ gemini extensions install https://github.com/SiliconRoshiBill/siliconroshi-plugi
 
 Run only the line for the AI you are. Then run step 2 too if the user has other AIs on this computer.
 
-## 2. Every other AI (Cursor, Copilot, WorkBuddy, Grok, Windsurf, OpenCode ...)
+## 2. Every other AI (Antigravity, Cursor, Copilot, WorkBuddy, Grok, Windsurf, OpenCode ...)
 
 ```bash
 git clone --depth 1 https://github.com/SiliconRoshiBill/siliconroshi-plugins.git ~/.srlink/src

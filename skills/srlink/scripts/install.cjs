@@ -35,6 +35,10 @@ const AGENTS = [
   ['claude-code', '.claude', '.claude/skills', () => has(home('.claude/plugins/installed_plugins.json'), '"srlink@')],
   ['codex', '.codex', '.agents/skills', () => has(home('.codex/config.toml'), 'plugins."srlink@')],
   ['gemini-cli', '.gemini', '.gemini/skills', () => fs.existsSync(home('.gemini/extensions/srlink'))],
+  /* Antigravity (owner, 2026-11-29): global skills live in
+   * ~/.gemini/config/skills (its docs; the old antigravity/skills
+   * still loads, so only one link, or the skill shows twice). */
+  ['antigravity', '.gemini/antigravity', '.gemini/config/skills', null],
   ['cursor', '.cursor', '.cursor/skills', null],
   ['github-copilot', '.copilot', '.copilot/skills', null],
   ['windsurf', '.codeium/windsurf', '.codeium/windsurf/skills', null],
