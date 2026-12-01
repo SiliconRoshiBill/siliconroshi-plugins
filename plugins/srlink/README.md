@@ -93,7 +93,7 @@ On X it only counts bare `/<handle>/status/<id>` paths for your own saved handle
 - Comments are written and posted by you. The agent helps click only when you ask for that specific comment.
 - The plugin never stores passwords or cookies for any platform. The only thing it keeps is your SRlink token in `~/.srlink/config.json`, plus a list of links it has already seen.
 - Every request to the SRlink server is logged in `~/.srlink/logs/` (what was sent, when, and the reply; kept 14 days; the token is never written). `srlink log` shows the latest ones.
-- When you check who supported your posts, the server keeps only commenters who are SRlink members; everyone else is counted and dropped.
+- When you check who supported your posts, the server recognises SRlink members by the name under their comment; other commenters on your own public posts are kept once per post (name and text) so you can see them.
 
 ## Development
 

@@ -20,4 +20,4 @@ Run when the user asks ("check comments", "who supported me"), or daily if they 
 3. Report per link: `srlink observed --url <link> --platform <rednote|youtube|linkedin|x|tiktok|instagram|reddit> --comment "<name>@<ISO time> :: <comment text>" ...`
 4. Tell the user who was verified (`matched`) and how many other commenters there were. Suggest replies to new comments if they want.
 
-Privacy: the server keeps only commenters who are SRlink members (matched by their account names); everyone else is counted and dropped, text included. A member's real comment text replaces the draft SRlink kept. Do not keep comment text or other people's names anywhere else.
+Privacy: the server recognises SRlink members by the name under their comment, or by a comment that matches what they took from the SRlink feed; a member's real comment text replaces the draft SRlink kept. Everyone else is kept once per post (name, text, time) so the user can see who else commented on their own public posts. Do not keep comment text or other people's names anywhere else.
