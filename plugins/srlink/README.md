@@ -2,7 +2,7 @@
 
 Part of the SiliconRoshi plugin marketplace (`SiliconRoshiBill/siliconroshi-plugins`). If you already added that marketplace, `/plugin install srlink@siliconroshi` is all you need.
 
-SRlink is SiliconRoshi's member network. Members register the posts they publish (YouTube, Rednote, X, LinkedIn, TikTok, Instagram, Reddit), read each other's posts in the SRfeed, and support each other with comments (SRlink counts comments only, 1 point each in SRscore; likes are not tracked). This plugin lets you do all of that from Claude Code, Codex or Gemini CLI. All three share one login and settings in `~/.srlink/`.
+SRlink is SiliconRoshi's member network. Members register the posts they publish (YouTube, Rednote, X, LinkedIn, TikTok, Instagram, Facebook, Reddit), read each other's posts in the SRfeed, and support each other with comments (SRlink counts comments only, 1 point each in SRscore; likes are not tracked). This plugin lets you do all of that from Claude Code, Codex or Gemini CLI. All three share one login and settings in `~/.srlink/`.
 
 It bundles:
 
@@ -45,7 +45,7 @@ node ~/.srlink/src/skills/srlink/scripts/srlink.cjs setup
 
 What differs between agents:
 
-- Browser steps (publishing, reading comments, checking Rednote / LinkedIn / X / TikTok / Instagram / Reddit posts) need a tool that drives your logged-in Chrome: Claude in Chrome in Claude Code, the Chrome plugin in Codex. Without one, the agent asks you to open the page.
+- Browser steps (publishing, reading comments, checking Rednote / LinkedIn / X / TikTok / Instagram / Facebook / Reddit posts) need a tool that drives your logged-in Chrome: Claude in Chrome in Claude Code, the Chrome plugin in Codex. Without one, the agent asks you to open the page.
 - AIs with only the skill have no auto-share hook: the skill registers each post as the last publish step.
 
 ## First run
@@ -53,7 +53,7 @@ What differs between agents:
 Ask your agent "log in to SRlink", or run the steps yourself (`<plugin>` is the installed plugin folder; the agent fills it in):
 
 1. `node <plugin>/skills/srlink/scripts/srlink.cjs login` prints a link and a code and opens your browser. Sign in at siliconroshi.ai and approve. A token is saved to `~/.srlink/config.json` (mode 600).
-2. `srlink handles --rednote <name> --youtube @<name> [--linkedin <name>] [--x <name>] [--tiktok @<name>] [--instagram <name>] [--reddit u/<name>]` saves your own account names, so other members can verify your support.
+2. `srlink handles --rednote <name> --youtube @<name> [--linkedin <name>] [--x <name>] [--tiktok @<name>] [--instagram <name>] [--facebook <name>] [--reddit u/<name>]` saves your own account names, so other members can verify your support.
 3. Auto-share is on by default; `srlink auto-share off` turns it off (see below).
    New public YouTube videos are registered by the SRlink server itself, every 10 minutes, from your channel's public feed: nothing runs on your computer for that. A small background check (on by default, every hour) still fills in members' missing account names. `srlink schedule off` stops it for good; `srlink schedule on [hours]` changes the interval.
 4. `srlink status` to confirm.
@@ -68,7 +68,7 @@ Most of it happens by itself. Say **"SRlink sync"** to your agent whenever you w
 |---|---|
 | A new public YouTube video (also a scheduled one, once it is public) | By itself, within about 10 minutes, from the SRlink server; your computer can be off |
 | A post you publish in an agent session (any platform) | Right away, by the auto-share hook |
-| A post you scheduled on LinkedIn, X, Rednote, TikTok, Instagram or Reddit | Once it is out: your agent shares it when it goes live (for example when it writes the first comment), or you hand the link in at srlink.app |
+| A post you scheduled on LinkedIn, X, Rednote, TikTok, Instagram, Facebook or Reddit | Once it is out: your agent shares it when it goes live (for example when it writes the first comment), or you hand the link in at srlink.app |
 | Anything still missing | When you say "SRlink sync" |
 
 SRlink registers a post once it is out; it keeps no scheduled posts. Reminders for a scheduled post come from the tool you scheduled it with. Nothing drives your browser in the background.

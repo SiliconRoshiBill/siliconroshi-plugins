@@ -8,7 +8,7 @@ Read when the user asks to sync their posts, about the background check, or miss
 |---|---|
 | A new public YouTube video, scheduled ones included | By itself within about 10 minutes of going public, from the SRlink server (the user's computer can be off) |
 | A post published in a session | Right away (the hook, or `srlink share` as the last publish step) |
-| A post scheduled on LinkedIn, X, Rednote, TikTok, Instagram, Reddit | Once it is out: share it then (when you write the first comment under it), or the user hands the link in at srlink.app. SRlink keeps no scheduled cards |
+| A post scheduled on LinkedIn, X, Rednote, TikTok, Instagram, Facebook, Reddit | Once it is out: share it then (when you write the first comment under it), or the user hands the link in at srlink.app. SRlink keeps no scheduled cards |
 | Anything still missing | The user says "SRlink sync" |
 
 A scheduled post has no link until the platform publishes it, so it is registered only after that. Reminders for scheduled posts belong to the tool that scheduled them. Nothing drives the user's browser in the background.

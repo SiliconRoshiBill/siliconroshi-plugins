@@ -32,6 +32,8 @@ const POST_PATTERNS = [
   ['x', /https?:\/\/(?:www\.)?(?:x|twitter)\.com\/\w+\/status\/\d+/g],
   ['tiktok', /https?:\/\/(?:(?:www\.)?tiktok\.com\/@[\w.-]+\/(?:video|photo)\/\d+|(?:vm|vt)\.tiktok\.com\/\w+)/g],
   ['instagram', /https?:\/\/(?:www\.)?instagram\.com\/(?:[\w.]+\/)?(?:p|reels?)\/[\w-]+/g],
+  /* Facebook: a post, a reel or video, or a share link (not a profile). */
+  ['facebook', /https?:\/\/(?:(?:(?:www|m|web)\.)?facebook\.com\/(?:[\w.]+\/(?:posts|videos)\/[\w.-]+|share\/[prv]\/\w+|reel\/\d+|permalink\.php\?[^\s"'<>]+|watch\/?\?v=\d+)|fb\.watch\/\w+)/g],
   ['reddit', /https?:\/\/(?:(?:(?:www|old|new)\.)?reddit\.com\/(?:r|u|user)\/[\w-]+\/(?:comments|s)\/\w+(?:\/[\w%-]+)?|redd\.it\/\w+)/g],
 ];
 

@@ -45,6 +45,13 @@ test('detectPosts: Reddit posts (full, share and short links)', () => {
   assert.deepEqual(detectPosts('', out).map((p) => p.platform), ['reddit', 'reddit', 'reddit']);
 });
 
+test('detectPosts: Facebook posts, reels, videos and share links', () => {
+  const out = 'https://www.facebook.com/bill.wu/posts/pfbid02AbC https://www.facebook.com/share/p/1AbCdEf/ ' +
+    'https://www.facebook.com/reel/123456789 https://fb.watch/abcDEF/';
+  assert.deepEqual(detectPosts('', out).map((p) => p.platform), ['facebook', 'facebook', 'facebook', 'facebook']);
+  assert.deepEqual(detectPosts('', 'https://www.facebook.com/bill.wu https://www.facebook.com/groups/123'), []);
+});
+
 test('detectPosts: TikTok, Instagram and Reddit profile pages are not posts', () => {
   assert.deepEqual(detectPosts('', 'https://www.tiktok.com/@bill.wu https://www.instagram.com/billwu/ https://www.reddit.com/user/billwu/ https://www.reddit.com/r/ClaudeAI/'), []);
 });
