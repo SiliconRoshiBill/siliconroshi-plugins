@@ -57,6 +57,9 @@ function detectPosts(inputText, outputText, handles = {}) {
     for (const url of outputText.match(re) || []) add(url, platform);
   }
   for (const url of ownXPaths(outputText, handles.x)) add(url, 'x');
+  /* Browser tools mask tokens ("xsec_token=REDACTED"): such a link does
+   * not open for anyone, so it is never a post link (bug 2026-12-02). */
+  for (const url of [...found.keys()]) if (/REDACTED/i.test(url)) found.delete(url);
   return dropBareTwins([...found].map(([url, platform]) => ({ url, platform })));
 }
 
@@ -201,6 +204,11 @@ async function handle(event) {
   return handlePosts(event, srlink, cfg);
 }
 
+/* Claude in Chrome, the Chrome plugin, built-in browsers. */
+function fromBrowser(toolName) {
+  return /chrome|browser|playwright|puppeteer/i.test(String(toolName || ''));
+}
+
 async function handlePosts(event, srlink, cfg) {
   const inputText = JSON.stringify(event.tool_input || {});
   /* Our own CLI prints links that are already on SRlink; reading
@@ -237,7 +245,10 @@ async function handlePosts(event, srlink, cfg) {
    * failed share is not, so the next time the link shows up it retries. */
   const done = [];
   for (const p of posts) {
-    const s = recordFor(outputText, p.url);
+    /* A browser tool lists open tabs as {title, url}: that is a page
+     * someone is looking at, not a publish record, so the agent judges
+     * it instead (bug 2026-12-02: a tab became a card). */
+    const s = fromBrowser(event.tool_name) ? null : recordFor(outputText, p.url);
     if (!s || needsShareLink(p)) { ask.push(p); done.push(p.url); continue; }
     /* Scheduled, not out yet: not registered, and not marked seen,
      * so the link is shared when it shows up again once it is out. */

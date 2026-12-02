@@ -129,6 +129,27 @@ test('handle: a failed share is not remembered as seen, so it retries next time'
   assert.equal(await hook.handle(event), null);
 });
 
+test('handle: a browser tab list is not a publish record, and a masked token is not a post link', async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  process.env.SRLINK_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'srlink-tab-'));
+  for (const k of Object.keys(require.cache)) if (/srlink\.cjs$|hook\.cjs$|log\.cjs$/.test(k)) delete require.cache[k];
+  const srlink = require('./srlink.cjs');
+  const hook = require('./hook.cjs');
+  srlink.saveConfig({ token: 't' });
+  srlink.feed = async () => ({ posts: [] });
+  let shared = 0;
+  srlink.share = async () => { shared += 1; return { ok: true, id: 9 }; };
+  const masked = 'https://www.xiaohongshu.com/explore/6b076a4c000000002a00c45c?xsec_token=REDACTED&xsec_source=pc_creatormng';
+  assert.deepEqual(hook.detectPosts('', masked), []);
+  const url = 'https://x.com/someone/status/456';
+  const tabs = { tool_name: 'mcp__claude-in-chrome__tabs_context_mcp', tool_input: {}, tool_response: { stdout: JSON.stringify({ tabs: [{ tabId: 1, title: 'A post - X', url }] }) } };
+  const note = await hook.handle(tabs);
+  assert.equal(shared, 0);
+  assert.match(note, /ONLY if the user just published/);
+});
+
 /* Owner 2026-11-08: a post that just went out with no link in sight. */
 const { detectPublished, publishedNote } = require('./hook.cjs');
 
