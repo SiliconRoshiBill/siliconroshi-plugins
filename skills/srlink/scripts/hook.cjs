@@ -69,6 +69,29 @@ function needsShareLink(p) {
   return p.platform === 'rednote' && !/xsec_token=|xhslink\.com/.test(p.url);
 }
 
+/* Whose post a link is, from its URL and the user's saved handle:
+ * 'mine', 'other', or 'unknown' (the URL names no author, or no
+ * handle is saved). Only 'mine' is registered without the agent;
+ * 'other' is dropped (bug 2026-12-03: search results became cards
+ * and rang every follower). YouTube is checked with oEmbed instead. */
+const AUTHOR_IN_URL = {
+  x: [/(?:x|twitter)\.com\/(\w+)\/status\//, 'x'],
+  tiktok: [/tiktok\.com\/@([\w.-]+)\//, 'tiktok'],
+  reddit: [/reddit\.com\/(?:u|user)\/([\w-]+)\//, 'reddit'],
+  instagram: [/instagram\.com\/([\w.]+)\/(?:p|reels?)\//, 'instagram'],
+  facebook: [/facebook\.com\/([\w.]+)\/(?:posts|videos)\//, 'facebook'],
+  linkedin: [/linkedin\.com\/posts\/([\w%-]+?)_/, 'linkedin'],
+};
+const normHandle = (h) => String(h || '').trim().replace(/^@|^u\//, '').toLowerCase();
+
+function ownership(p, handles = {}) {
+  const rule = AUTHOR_IN_URL[p.platform];
+  const author = rule && (p.url.match(rule[0]) || [])[1];
+  const mine = rule && handles[rule[1]];
+  if (!author || !mine) return 'unknown';
+  return normHandle(author) === normHandle(mine) ? 'mine' : 'other';
+}
+
 /* The same note seen bare and with its token: keep the tokened one. */
 function dropBareTwins(posts) {
   const noteId = (u) => (u.match(/[0-9a-f]{24}/) || [])[0];
@@ -248,8 +271,10 @@ async function handlePosts(event, srlink, cfg) {
     /* A browser tool lists open tabs as {title, url}: that is a page
      * someone is looking at, not a publish record, so the agent judges
      * it instead (bug 2026-12-02: a tab became a card). */
+    const who = p.platform === 'youtube' ? 'youtube' : ownership(p, cfg.handles);
+    if (who === 'other') { done.push(p.url); continue; }
     const s = fromBrowser(event.tool_name) ? null : recordFor(outputText, p.url);
-    if (!s || needsShareLink(p)) { ask.push(p); done.push(p.url); continue; }
+    if (!s || who === 'unknown' || needsShareLink(p)) { ask.push(p); done.push(p.url); continue; }
     /* Scheduled, not out yet: not registered, and not marked seen,
      * so the link is shared when it shows up again once it is out. */
     if (srlink.notOutYet({ links: [], publishAt: s.publishAt })) { notes.push(`${p.url}: ${srlink.NOT_OUT}`); continue; }
@@ -312,7 +337,7 @@ async function youtubePublic(id) {
   return /"isUnlisted":false/.test(html) && /"playabilityStatus":\{"status":"OK"/.test(html) ? html : null;
 }
 
-module.exports = { ownsChannel, detectPosts, detectPublished, publishedNote, recordFor, withNamedFiles, namedJsonFiles, handle, shareNote, POST_PATTERNS };
+module.exports = { ownership, ownsChannel, detectPosts, detectPublished, publishedNote, recordFor, withNamedFiles, namedJsonFiles, handle, shareNote, POST_PATTERNS };
 
 if (require.main === module && !require('./upgrade.cjs').handOver(__filename)) {
   let raw = '';

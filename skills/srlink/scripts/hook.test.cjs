@@ -114,7 +114,7 @@ test('handle: a failed share is not remembered as seen, so it retries next time'
   for (const k of Object.keys(require.cache)) if (/srlink\.cjs$|hook\.cjs$|log\.cjs$/.test(k)) delete require.cache[k];
   const srlink = require('./srlink.cjs');
   const hook = require('./hook.cjs');
-  srlink.saveConfig({ token: 't' });
+  srlink.saveConfig({ token: 't', handles: { x: 'someone' } });
   srlink.feed = async () => ({ posts: [] });
   const url = 'https://x.com/someone/status/123';
   const event = { tool_input: {}, tool_response: { stdout: JSON.stringify({ title: 'My post', url }) } };
@@ -188,7 +188,7 @@ test('handle: a scheduled post is not registered, and a "scheduled" page gets no
   for (const k of Object.keys(require.cache)) if (/srlink\.cjs$|hook\.cjs$|log\.cjs$/.test(k)) delete require.cache[k];
   const srlink = require('./srlink.cjs');
   const hook = require('./hook.cjs');
-  srlink.saveConfig({ token: 't' });
+  srlink.saveConfig({ token: 't', handles: { x: 'someone' } });
   srlink.feed = async () => ({ posts: [] });
   let shared = 0;
   srlink.share = async () => { shared += 1; return { ok: true, id: 1 }; };
@@ -209,4 +209,23 @@ test('ownsChannel: only the user\'s own saved YouTube handle (bug 2026-12-03)', 
   assert.equal(ownsChannel('@TinaHuang1', 'siliconroshi'), false);
   assert.equal(ownsChannel('@siliconroshi', undefined), false);
   assert.equal(ownsChannel(null, 'siliconroshi'), false);
+});
+
+test('ownership: only the user\'s own handle is auto-registered, on every platform', () => {
+  const { ownership } = require('./hook.cjs');
+  const h = { x: 'SiliconRoshi', tiktok: '@bill', reddit: 'u/billw', instagram: 'bill.w', facebook: 'billwu', linkedin: 'bill-wu-siliconroshi' };
+  const o = (platform, url) => ownership({ platform, url }, h);
+  assert.equal(o('x', 'https://x.com/SiliconRoshi/status/1'), 'mine');
+  assert.equal(o('x', 'https://x.com/elonmusk/status/1'), 'other');
+  assert.equal(o('tiktok', 'https://www.tiktok.com/@bill/video/1'), 'mine');
+  assert.equal(o('tiktok', 'https://www.tiktok.com/@someone/video/1'), 'other');
+  assert.equal(o('reddit', 'https://www.reddit.com/user/billw/comments/abc'), 'mine');
+  assert.equal(o('reddit', 'https://www.reddit.com/r/ai/comments/abc'), 'unknown');
+  assert.equal(o('instagram', 'https://www.instagram.com/other/p/abc'), 'other');
+  assert.equal(o('facebook', 'https://www.facebook.com/billwu/posts/1'), 'mine');
+  assert.equal(o('linkedin', 'https://www.linkedin.com/posts/bill-wu-siliconroshi_ai-activity-1-xyz'), 'mine');
+  assert.equal(o('linkedin', 'https://www.linkedin.com/posts/leogeng_ai-activity-1-xyz'), 'other');
+  assert.equal(o('linkedin', 'https://www.linkedin.com/feed/update/urn:li:activity:1/'), 'unknown');
+  assert.equal(o('rednote', 'https://xhslink.com/abc'), 'unknown');
+  assert.equal(ownership({ platform: 'x', url: 'https://x.com/a/status/1' }, {}), 'unknown');
 });
