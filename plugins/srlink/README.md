@@ -58,6 +58,10 @@ Ask your agent "log in to SRlink", or run the steps yourself (`<plugin>` is the 
    New public YouTube videos are registered by the SRlink server itself, every 10 minutes, from your channel's public feed: nothing runs on your computer for that. A small background check (on by default, every hour) still fills in members' missing account names. `srlink schedule off` stops it for good; `srlink schedule on [hours]` changes the interval.
 4. `srlink status` to confirm.
 
+5. Creators: `srlink ask linkedin youtube` asks followers to comment only on those platforms (too many platforms overwhelm them); `srlink ask all` resets. Same switch on srlink.app > Account.
+
+`srlink help` lists every command; `srlink help <command>` shows its usage and examples; `srlink help tutorials` lists the cheat sheet, video guides and step-by-step guides with links.
+
 Other commands: `share`, `feed`, `mine`, `mark`, `observed`, `log`, `logout`. `login --url <site>` points at a test server; the default is https://www.siliconroshi.ai.
 
 ## When your posts reach SRlink

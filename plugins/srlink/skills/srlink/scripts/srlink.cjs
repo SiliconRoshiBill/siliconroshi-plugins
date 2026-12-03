@@ -351,6 +351,9 @@ function flags(argv) {
 
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
+  /* help first: no login, no network (help.cjs) */
+  if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') return console.log(require('./help.cjs').help(rest[0]));
+  if (rest.includes('--help') || rest.includes('-h')) return console.log(require('./help.cjs').help(cmd));
   const f = flags(rest);
   dropOldWaiting();
   if (cmd === 'login') return console.log(await login(f.lang === 'en' ? 'en' : 'zh', f.name, f.url));
@@ -378,6 +381,7 @@ async function main() {
     const posts = (await mine()).map((p) => ({ ...p, posted_at_local: localTime(p.posted_at || p.created_at) }));
     return console.log(JSON.stringify(posts, null, 2));
   }
+  if (cmd === 'ask') return console.log(JSON.stringify(await require('./ask.cjs').run(module.exports, f._)));
   if (cmd === 'handles') return console.log(JSON.stringify(await handles(f)));
   if (cmd === 'own-checked') return console.log(JSON.stringify(require('./own-posts.cjs').checked(module.exports)));
   if (cmd === 'intro') return console.log(JSON.stringify(await require('./intro.cjs').run(module.exports, f)));
@@ -400,7 +404,7 @@ async function main() {
   if (cmd === 'clipboard') return console.log(clipboard());
   if (cmd === 'setup' || cmd === 'update') return console.log(require('./install.cjs').run([cmd]));
   if (cmd === 'skill') return console.log(require('./install.cjs').run(rest));
-  throw new Error('usage: srlink.cjs login | logout | status | share | feed | mine | handles | intro | own-checked | observed | broadcast | mark | auto-share | upgrade | auto-upgrade | sync | schedule | match | found | log | clipboard | setup | update | skill');
+  throw new Error(`unknown command: ${cmd}\nRun "srlink help" for the list of commands.`);
 }
 
 module.exports = { api, authed, share, notOutYet, NOT_OUT, dropOldWaiting, feed, known, handles, handlesCached, platformKey, loadConfig, saveConfig, DIR, toISO, localTime, toAbsoluteISO, commentItems, flags, mark, broadcast, LIKES_OFF };
