@@ -13,7 +13,9 @@
 //  every 10 minutes, whether this computer is on or not (owner,
 //  2026-11-27); this file no longer reads the channel or the
 //  session logs. Rednote, LinkedIn and X need a logged-in browser:
-//  the skill does those in the user's own session.
+//  the skill does those in the user's own session (own-posts.cjs),
+//  or asks the user for the link. Any platform can be registered
+//  from a pasted link; only YouTube is fully automatic.
 // ============================================================
 
 const fs = require('fs');

@@ -8,6 +8,8 @@ Read when the user asks to sync their posts, about the background check, or miss
 |---|---|
 | A new public YouTube video, scheduled ones included | By itself within about 10 minutes of going public, from the SRlink server (the user's computer can be off) |
 | A post published in a session | Right away (the hook, or `srlink share` as the last publish step) |
+| A post written by hand on LinkedIn, X or Rednote | At the next session start (every 3 hours at most) Claude opens the user's own page in their Chrome and registers what is missing. No browser tool: Claude asks the user for the link |
+| Any post on any platform | The user pastes its link ("register this on SRlink") or hands it in at srlink.app. Only YouTube is fully automatic; never tell a user SRlink "only registers YouTube" |
 | A post scheduled on LinkedIn, X, Rednote, TikTok, Instagram, Facebook, Reddit | Once it is out: share it then (when you write the first comment under it), or the user hands the link in at srlink.app. SRlink keeps no scheduled cards |
 | Anything still missing | The user says "SRlink sync" |
 

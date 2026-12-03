@@ -21,10 +21,11 @@ test('due: never checked; three hours after a check; not within an hour of askin
   assert.equal(own.due({ ownPostsAskedAt: back(60 * 1000) }, NOW), false);
 });
 
-test('pages: only platforms with a handle; X uses the handle', () => {
-  assert.deepEqual(own.pages({ linkedin: 'bill', x: '@SiliconRoshi', youtube: '@x' }), [
+test('pages: only platforms with a handle; X uses the handle; Rednote uses Note Management', () => {
+  assert.deepEqual(own.pages({ linkedin: 'bill', x: '@SiliconRoshi', youtube: '@x', xiaohongshu: 'g19017228' }), [
     ['linkedin', 'https://www.linkedin.com/in/me/recent-activity/all/'],
     ['x', 'https://x.com/SiliconRoshi'],
+    ['xiaohongshu', 'https://creator.xiaohongshu.com/new/note-manager'],
   ]);
   assert.deepEqual(own.pages({}), []);
 });
@@ -39,4 +40,12 @@ test('reminder: once, then quiet; nothing without a login or a platform', async 
   assert.deepEqual(await own.reminder(fake({ token: 't', handles: {} }), '/x', NOW), []);
   own.checked(s);
   assert.ok(s.cfg().ownPostsCheckedAt);
+});
+
+test('note: without a browser tool, ask for links instead of skipping; Rednote share link rules', () => {
+  const text = own.noteText(own.pages({ x: 'daisy', xiaohongshu: 'g1' }), '/x/srlink.cjs').join('\n');
+  assert.doesNotMatch(text, /skip silently;|otherwise skip/);
+  assert.match(text, /Did you post on X \/ Rednote recently\? Paste the link/);
+  assert.match(text, /share arrow, Copy Link/);
+  assert.match(text, /--publish-at/);
 });

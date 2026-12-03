@@ -17,7 +17,7 @@ const COMMANDS = [
     ['handles', '[--youtube @name] [--linkedin name] ...', 'Your account name on each platform', 'Example: srlink handles --youtube @SiliconRoshi --rednote "Bill Wu"\nAn empty flag removes one: srlink handles --x'],
   ]],
   ['Creators', [
-    ['share', '--title T --summary S --publish-at TIME --link PLATFORM=URL', 'Register a published post on SRlink', 'Example: srlink share --title "My first post" --summary "..." --publish-at "2026-12-03 09:00" --link linkedin=https://www.linkedin.com/posts/...\nScheduled post with no link yet: --link linkedin=pending'],
+    ['share', '--title T --summary S --publish-at TIME --link PLATFORM=URL', 'Register a published post from any platform (paste its link)', 'Only YouTube is registered automatically; for anything else, paste the link here or at srlink.app.\nExample: srlink share --title "My first post" --summary "..." --publish-at "2026-12-03 09:00" --link linkedin=https://www.linkedin.com/posts/...\nScheduled post with no link yet: --link linkedin=pending'],
     ['mine', '', 'Your registered posts (check a post is on SRlink)', ''],
     ['ask', '[PLATFORM ...|all]', 'Choose the platforms your followers comment on', 'Too many platforms overwhelm followers. Pick the ones you care about;\nfollowers then see and get alerts only for those links.\nExamples:\n  srlink ask                    show the setting\n  srlink ask linkedin youtube   only LinkedIn and YouTube\n  srlink ask all                every platform again\nSame setting as srlink.app > Account > "Where your followers comment".'],
     ['broadcast', 'WORDS... [--send]', 'Tell your followers something (phones ring, one a day)', 'Without --send it shows a preview. Example: srlink broadcast "New video is out" --send'],
