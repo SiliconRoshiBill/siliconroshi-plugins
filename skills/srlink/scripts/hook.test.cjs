@@ -201,3 +201,12 @@ test('handle: a scheduled post is not registered, and a "scheduled" page gets no
   assert.equal(await hook.handle(page), null);
   fs.rmSync(home, { recursive: true, force: true });
 });
+
+test('ownsChannel: only the user\'s own saved YouTube handle (bug 2026-12-03)', () => {
+  const { ownsChannel } = require('./hook.cjs');
+  assert.equal(ownsChannel('@siliconroshi', 'siliconroshi'), true);
+  assert.equal(ownsChannel('@SiliconRoshi', '@siliconroshi'), true);
+  assert.equal(ownsChannel('@TinaHuang1', 'siliconroshi'), false);
+  assert.equal(ownsChannel('@siliconroshi', undefined), false);
+  assert.equal(ownsChannel(null, 'siliconroshi'), false);
+});

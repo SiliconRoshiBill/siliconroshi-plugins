@@ -258,6 +258,11 @@ async function handlePosts(event, srlink, cfg) {
       const id = (p.url.match(/(?:[?&]v=|youtu\.be\/|\/shorts\/)([\w-]{11})/) || [])[1];
       const pub = await youtubePublic(id).catch(() => null);
       if (!pub) { notes.push(`Not registered on SRlink: ${p.url} is not a public video. Only public posts go on SRlink.`); done.push(p.url); continue; }
+      /* Someone else's video (a search result, a video the user only
+       * watched) is never the user's post: bug 2026-12-03, five other
+       * creators' videos from a search became cards and rang 87 phones. */
+      const owner = await youtubeOwner(id).catch(() => null);
+      if (!ownsChannel(owner, cfg.handles && cfg.handles.youtube)) { done.push(p.url); continue; }
     }
     try {
       const r = await srlink.share({ title: s.title, links: [{ platform: p.platform, url: p.url }], publishAt: s.publishAt });
@@ -285,6 +290,20 @@ async function handlePosts(event, srlink, cfg) {
   return notes.join('\n');
 }
 
+/* The channel handle of a video ("@name"), from YouTube oEmbed. */
+async function youtubeOwner(id) {
+  const r = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${id}&format=json`);
+  const url = (await r.json()).author_url || '';
+  return (url.match(/\/(@[\w.-]+)/) || [])[1] || null;
+}
+
+/* Only a video on the user's own saved channel; no saved handle: never. */
+function ownsChannel(owner, handle) {
+  if (!owner || !handle) return false;
+  const norm = (h) => String(h).trim().replace(/^@/, '').toLowerCase();
+  return norm(owner) === norm(handle);
+}
+
 /* Only public videos belong on SRlink. oEmbed also answers for
  * unlisted videos (class recordings, owner 2026-10-28), so read the
  * watch page: unlisted or not playable (private, removed) is not public. */
@@ -293,7 +312,7 @@ async function youtubePublic(id) {
   return /"isUnlisted":false/.test(html) && /"playabilityStatus":\{"status":"OK"/.test(html) ? html : null;
 }
 
-module.exports = { detectPosts, detectPublished, publishedNote, recordFor, withNamedFiles, namedJsonFiles, handle, shareNote, POST_PATTERNS };
+module.exports = { ownsChannel, detectPosts, detectPublished, publishedNote, recordFor, withNamedFiles, namedJsonFiles, handle, shareNote, POST_PATTERNS };
 
 if (require.main === module && !require('./upgrade.cjs').handOver(__filename)) {
   let raw = '';
