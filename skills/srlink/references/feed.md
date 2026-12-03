@@ -7,9 +7,9 @@ SRlink counts comments only: each comment is 1 point in SRscore, and likes are n
 ## Comment on members' posts
 
 1. `srlink feed` → the 10 newest posts you have not commented on, with `links`, `drafts`, `mine`.
-2. Show the user posts that are not `mine` and not commented, with their drafts. Each draft is one or two sentences.
+2. Show the user posts that are not `mine` and not commented, with their drafts as **samples only** (owner, 2026-12-03): ideas for what to say, never a line to copy. Each is one or two sentences.
    Posts that are `mine` carry drafts too: a pinned first comment for the author (a question that invites replies, or one tip). Offer them right after a publish; never `mark` your own post.
-3. The user picks a draft (edited or not). Right away, without asking the user to confirm anything: `srlink mark <postId> commented --text "<the final comment>"`, the same as clicking a draft on the website. Then the user posts it on the original post, or asks you to post that one comment in Chrome (per the ground rules). Never ask the user to report back that they posted it.
+3. The user writes the comment in their own words; the same pasted AI line from many members looks like a bot to the platform. Never hand over a sample as the finished comment or offer to copy it; if the user asks, help them say their own idea more clearly, keeping their words. The user opens the post, reads it, and posts the comment themselves. When they say they posted it: `srlink mark <postId> commented --text "<their comment>"` (without --text if they did not share it). Posting it for them in Chrome stays the ground-rule exception (asked for that one comment, its final text in their own words). Never ask the user to report back.
 4. `mark <postId> skipped` hides an irrelevant post when the user says to skip it. If the user changes their mind, `mark <postId> commented --off`.
 
 ## Monitor my posts (verify support)

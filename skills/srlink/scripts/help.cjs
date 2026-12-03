@@ -24,7 +24,7 @@ const COMMANDS = [
     ['observed', '--url URL --platform P [--comment "NAME@TIME :: TEXT" ...]', 'Report who commented on your post', ''],
   ]],
   ['Followers', [
-    ['feed', '', 'Members\' posts with AI comment drafts', ''],
+    ['feed', '', 'Members\' posts with sample comments (you write your own)', ''],
     ['mark', 'POST_ID commented|skipped [--off] [--text "the comment"]', 'Record that you commented on (or skipped) a post', ''],
   ]],
   ['Automation', [
