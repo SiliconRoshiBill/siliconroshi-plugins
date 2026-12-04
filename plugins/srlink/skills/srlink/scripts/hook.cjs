@@ -189,7 +189,7 @@ const FIND_LINK = {
 
 function publishedNote(p, cli) {
   if (p.reply) return `SRlink: a reply was sent on an X post's page. A reply is a comment, never a post: do not register it. ` +
-    `If it is the user's first comment under their own post that was scheduled and is now out, and that post is not on SRlink yet (node "${cli}" mine), register that post (the page's /status/ URL, not the reply): node "${cli}" share --title "<its first line>" --summary "<3-5 sentences from its own text>" --link x=<the post's URL>, and tell the user in one line.`;
+    `If it is a comment under the user's own post (any comment, for example the first comment on a scheduled post that is now out), and that post is not on SRlink yet (node "${cli}" mine), register that post (the page's /status/ URL, not the reply): node "${cli}" share --title "<its first line>" --summary "<3-5 sentences from its own text>" --link x=<the post's URL>, and tell the user in one line.`;
   const get = p.browser
     ? `It was published through the browser, so get the link yourself now: ${FIND_LINK[p.platform](cli)} If you cannot find it, ask the user for the link.`
     : 'Ask the user for the post\'s link.';
@@ -302,8 +302,8 @@ async function handlePosts(event, srlink, cfg) {
     const cli = path.join(__dirname, 'srlink.cjs');
     notes.push(
       `New post link(s): ${ask.map((p) => `${p.platform} ${p.url}`).join('; ')}. ` +
-      'ONLY if the user just published this post themselves (not someone else\'s post you opened) AND it is public (never an unlisted or private video, such as a class recording), share it to SRlink. ' +
-      'A reply under someone else\'s post, or a quote post sent in a reply round, is a comment: never share those. A repost or quote post the user chose to publish with their own words on top IS their post: share it, summary from their own words. ' +
+      'Share it to SRlink ONLY if it is the user\'s own post (not someone else\'s post you opened) AND it is public (never an unlisted or private video, such as a class recording), and the user just published it OR a comment is being or was just posted under it (for example the first comment on a scheduled post: a comment means the post is out). ' +
+      'A comment or reply under someone else\'s post registers nothing: neither that post nor the comment. A quote post sent in a reply round is a comment too: never share it. A repost or quote post the user chose to publish with their own words on top IS their post: share it, summary from their own words. ' +
       'To share: ' +
       `node "${cli}" share --title "<the post title>" --summary "<3-5 sentences from the post's own text>" --publish-at <when it went public> --link <platform>=<url>. A post still scheduled is not registered: share it once it is out. ` +
       'Use the title you just published. Then tell the user in one line. Otherwise ignore this note.' +

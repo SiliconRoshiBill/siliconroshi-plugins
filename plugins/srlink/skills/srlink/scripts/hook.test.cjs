@@ -147,7 +147,9 @@ test('handle: a browser tab list is not a publish record, and a masked token is 
   const tabs = { tool_name: 'mcp__claude-in-chrome__tabs_context_mcp', tool_input: {}, tool_response: { stdout: JSON.stringify({ tabs: [{ tabId: 1, title: 'A post - X', url }] }) } };
   const note = await hook.handle(tabs);
   assert.equal(shared, 0);
-  assert.match(note, /ONLY if the user just published/);
+  assert.match(note, /ONLY if it is the user's own post/);
+  assert.match(note, /a comment means the post is out/);
+  assert.match(note, /under someone else's post registers nothing/);
 });
 
 /* Owner 2026-11-08: a post that just went out with no link in sight. */
