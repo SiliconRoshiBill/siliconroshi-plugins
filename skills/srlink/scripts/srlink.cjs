@@ -226,7 +226,7 @@ async function share({ title, summary, links, publishAt, into }) {
 const isPending = (l) => /^pending$/i.test(l.url);
 const inFuture = (t) => Boolean(t) && Date.parse(toAbsoluteISO(t)) > Date.now();
 const notOutYet = ({ links, publishAt }) => links.some(isPending) || inFuture(publishAt);
-const NOT_OUT = 'Not registered: SRlink registers a post once it is out. When it is public, run srlink share with its link (or hand the link in at srlink.app).';
+const NOT_OUT = 'Not registered: SRlink registers a post once it is out. When it is public, run srlink share with its link (or hand the link in at srlink.siliconroshi.ai).';
 
 /* Files an older SRlink kept for posts not out yet: removed so
  * their entries never come back. */

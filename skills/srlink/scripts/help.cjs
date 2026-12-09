@@ -6,20 +6,20 @@
 // ============================================================
 'use strict';
 
-const SITE = 'https://srlink.app';
+const SITE = 'https://srlink.siliconroshi.ai';
 
 // [name, args, one line, longer text with examples]
 const COMMANDS = [
   ['Getting started', [
-    ['login', '[--lang en]', 'Log in once; every AI on this computer shares it', 'Opens srlink.app in the browser; you click "Authorize" there.\nExample: srlink login'],
+    ['login', '[--lang en]', 'Log in once; every AI on this computer shares it', 'Opens srlink.siliconroshi.ai in the browser; you click "Authorize" there.\nExample: srlink login'],
     ['status', '', 'Login, auto-share and background check at a glance', ''],
     ['setup', '', 'Install the SRlink skill into every AI found on this computer', 'Cursor, Codex, Gemini CLI, Copilot, WorkBuddy, Grok and more.'],
     ['handles', '[--youtube @name] [--linkedin name] ...', 'Your account name on each platform', 'Example: srlink handles --youtube @SiliconRoshi --rednote "Bill Wu"\nAn empty flag removes one: srlink handles --x'],
   ]],
   ['Creators', [
-    ['share', '--title T --summary S --publish-at TIME --link PLATFORM=URL', 'Register a published post from any platform (paste its link)', 'Only YouTube is registered automatically; for anything else, paste the link here or at srlink.app.\nExample: srlink share --title "My first post" --summary "..." --publish-at "2026-12-03 09:00" --link linkedin=https://www.linkedin.com/posts/...\nScheduled post with no link yet: --link linkedin=pending'],
+    ['share', '--title T --summary S --publish-at TIME --link PLATFORM=URL', 'Register a published post from any platform (paste its link)', 'Only YouTube is registered automatically; for anything else, paste the link here or at srlink.siliconroshi.ai.\nExample: srlink share --title "My first post" --summary "..." --publish-at "2026-12-03 09:00" --link linkedin=https://www.linkedin.com/posts/...\nScheduled post with no link yet: --link linkedin=pending'],
     ['mine', '', 'Your registered posts (check a post is on SRlink)', ''],
-    ['ask', '[PLATFORM ...|all]', 'Choose the platforms your followers comment on', 'Too many platforms overwhelm followers. Pick the ones you care about;\nfollowers then see and get alerts only for those links.\nExamples:\n  srlink ask                    show the setting\n  srlink ask linkedin youtube   only LinkedIn and YouTube\n  srlink ask all                every platform again\nSame setting as srlink.app > Account > "Where your followers comment".'],
+    ['ask', '[PLATFORM ...|all]', 'Choose the platforms your followers comment on', 'Too many platforms overwhelm followers. Pick the ones you care about;\nfollowers then see and get alerts only for those links.\nExamples:\n  srlink ask                    show the setting\n  srlink ask linkedin youtube   only LinkedIn and YouTube\n  srlink ask all                every platform again\nSame setting as srlink.siliconroshi.ai > Account > "Where your followers comment".'],
     ['broadcast', 'WORDS... [--send]', 'Tell your followers something (phones ring, one a day)', 'Without --send it shows a preview. Example: srlink broadcast "New video is out" --send'],
     ['observed', '--url URL --platform P [--comment "NAME@TIME :: TEXT" ...]', 'Report who commented on your post', ''],
   ]],

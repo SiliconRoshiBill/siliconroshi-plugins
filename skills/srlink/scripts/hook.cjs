@@ -182,7 +182,7 @@ function detectPublished(toolName, inputText, outputText) {
 }
 
 const FIND_LINK = {
-  rednote: (cli) => `open Note Management in the creator center; if the new note is still marked under review (审核中), do not register it: tell the user in one line to register it once it is public (srlink share with its link, or hand the link in at srlink.app), and stop; otherwise open the new note, click the share arrow, click Copy Link, and read it with \`node "${cli}" clipboard\` (a URL with xsec_token).`,
+  rednote: (cli) => `open Note Management in the creator center; if the new note is still marked under review (审核中), do not register it: tell the user in one line to register it once it is public (srlink share with its link, or hand the link in at srlink.siliconroshi.ai), and stop; otherwise open the new note, click the share arrow, click Copy Link, and read it with \`node "${cli}" clipboard\` (a URL with xsec_token).`,
   linkedin: () => 'click "View post" in the confirmation, or open the newest post on the user\'s Recent activity page, and copy its URL from the address bar (.../feed/update/urn:li:...).',
   x: () => 'open the newest post on the user\'s profile on x.com and copy its link (.../status/<id>).',
 };

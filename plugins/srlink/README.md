@@ -58,7 +58,7 @@ Ask your agent "log in to SRlink", or run the steps yourself (`<plugin>` is the 
    New public YouTube videos are registered by the SRlink server itself, every 10 minutes, from your channel's public feed: nothing runs on your computer for that. A small background check (on by default, every hour) still fills in members' missing account names. `srlink schedule off` stops it for good; `srlink schedule on [hours]` changes the interval.
 4. `srlink status` to confirm.
 
-5. Creators: `srlink ask linkedin youtube` asks followers to comment only on those platforms (too many platforms overwhelm them); `srlink ask all` resets. Same switch on srlink.app > Account.
+5. Creators: `srlink ask linkedin youtube` asks followers to comment only on those platforms (too many platforms overwhelm them); `srlink ask all` resets. Same switch on srlink.siliconroshi.ai > Account.
 
 `srlink help` lists every command; `srlink help <command>` shows its usage and examples; `srlink help tutorials` lists the cheat sheet, video guides and step-by-step guides with links.
 
@@ -72,7 +72,7 @@ Most of it happens by itself. Say **"SRlink sync"** to your agent whenever you w
 |---|---|
 | A new public YouTube video (also a scheduled one, once it is public) | By itself, within about 10 minutes, from the SRlink server; your computer can be off |
 | A post you publish in an agent session (any platform) | Right away, by the auto-share hook |
-| A post you scheduled on LinkedIn, X, Rednote, TikTok, Instagram, Facebook or Reddit | Once it is out: your agent shares it when it goes live (for example when it writes the first comment), or you hand the link in at srlink.app |
+| A post you scheduled on LinkedIn, X, Rednote, TikTok, Instagram, Facebook or Reddit | Once it is out: your agent shares it when it goes live (for example when it writes the first comment), or you hand the link in at srlink.siliconroshi.ai |
 | Anything still missing | When you say "SRlink sync" |
 
 SRlink registers a post once it is out; it keeps no scheduled posts. Reminders for a scheduled post come from the tool you scheduled it with. Nothing drives your browser in the background.

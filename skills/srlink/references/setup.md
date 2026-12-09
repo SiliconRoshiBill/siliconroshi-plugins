@@ -13,7 +13,7 @@ Read when the user wants to log in or set SRlink up on this computer. Commands b
 
 ## Choose where followers comment (creators)
 
-Many platforms can overwhelm followers. `srlink ask linkedin youtube` limits what they are asked to do: their feed and new-post alerts show only the creator's LinkedIn and YouTube links, and a post on none of those platforms stays out of their feed (the creator's own feed and History still show everything). `srlink ask` shows the setting, `srlink ask all` goes back to every platform. Platform names: youtube, rednote, linkedin, x, tiktok, instagram, facebook, reddit. The same switch is on srlink.app > Account > "Where your followers comment".
+Many platforms can overwhelm followers. `srlink ask linkedin youtube` limits what they are asked to do: their feed and new-post alerts show only the creator's LinkedIn and YouTube links, and a post on none of those platforms stays out of their feed (the creator's own feed and History still show everything). `srlink ask` shows the setting, `srlink ask all` goes back to every platform. Platform names: youtube, rednote, linkedin, x, tiktok, instagram, facebook, reddit. The same switch is on srlink.siliconroshi.ai > Account > "Where your followers comment".
 
 ## Tutorials
 

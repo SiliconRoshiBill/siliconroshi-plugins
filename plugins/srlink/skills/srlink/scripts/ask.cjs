@@ -1,7 +1,7 @@
 // ============================================================
 // ask.cjs -- which platforms my followers are asked to comment on
 // (owner, 2026-12-03: many platforms overwhelm followers; "only
-// LinkedIn and YouTube for me"). Same setting as srlink.app
+// LinkedIn and YouTube for me"). Same setting as srlink.siliconroshi.ai
 // Account > "Where your followers comment".
 //
 //   srlink ask                      show the setting
