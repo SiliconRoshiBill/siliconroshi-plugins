@@ -36,6 +36,7 @@ const COMMANDS = [
     ['upgrade', '', 'Upgrade the Claude Code plugin now', ''],
     ['update', '', 'Update the skill in other AIs', ''],
     ['log', '[N]', 'The last N things SRlink did (default 20)', ''],
+    ['web', '[install|uninstall|status]', 'Every request SRlink made and every reply, in your browser (kept forever)', 'Opens a page on port 12108, on this computer only.\n"srlink web install" keeps it running and starts it at login (macOS).'],
     ['logout', '', 'Log out on this computer', ''],
   ]],
 ];

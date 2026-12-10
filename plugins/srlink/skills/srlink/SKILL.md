@@ -35,6 +35,7 @@ Read the reference named in the last column before the first command of that kin
 | background check, missing handles, "did my YouTube video get on SRlink" | `srlink schedule`, `srlink match` (YouTube is registered by the server) | [automation](references/automation.md) |
 | "update my intro", the weekly intro note at session start | `srlink intro`, then `srlink intro --set "<text>"` or `srlink intro --keep` | [automation](references/automation.md) |
 | "is it on SRlink?", something went wrong | `srlink mine`, then `srlink log 20` | [log](references/log.md) |
+| "show me my SRlink log", "what did SRlink send?" | `srlink web` (opens the local log page, port 12108) | [log](references/log.md) |
 | "which platforms should my followers comment on?", only LinkedIn and YouTube | `srlink ask linkedin youtube` (`srlink ask` shows it, `srlink ask all` resets); followers' feeds and alerts then show only those links | — |
 | help, "how do I use SRlink", tutorial, cheat sheet | `srlink help` (`srlink help <command>`, `srlink help tutorials` lists the cheat sheet, video guides and step-by-step guides with links); show it as printed | — |
 | status | `srlink status` (login, auto-share, background check) and `srlink skill` (which AIs have it) | — |

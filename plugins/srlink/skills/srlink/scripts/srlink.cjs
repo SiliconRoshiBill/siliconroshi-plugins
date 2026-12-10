@@ -33,6 +33,7 @@
 //    node srlink.cjs match                       fill readers' missing handles from their comments
 //    node srlink.cjs found <postId> <personId> <platform> <handle>   (old name: claim)
 //    node srlink.cjs log [N]                     last N server requests (~/.srlink/logs)
+//    node srlink.cjs web [install|uninstall|status]   the whole log in a browser (port 12108, this computer only)
 //    node srlink.cjs clipboard                   print the clipboard (macOS, Windows, Linux)
 //    node srlink.cjs setup | update              install the skill in every AI here (install.cjs)
 //    node srlink.cjs upgrade                     install the newest SRlink plugin now (upgrade.cjs)
@@ -47,6 +48,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const log = require('./log.cjs');
+const agentName = log.agentName;
 const { openUrl, clipboard } = require('./platform.cjs');
 
 const DIR = process.env.SRLINK_HOME || path.join(os.homedir(), '.srlink');
@@ -186,12 +188,6 @@ async function logout() {
 }
 
 /* The device list on SRlink shows which agent logged in. */
-function agentName() {
-  if (process.env.CLAUDECODE) return 'Claude Code';
-  if (process.env.GEMINI_CLI) return 'Gemini CLI';
-  if (Object.keys(process.env).some((k) => k.startsWith('CODEX_'))) return 'Codex';
-  return 'SRlink plugin';
-}
 
 async function status() {
   const cfg = loadConfig();
@@ -401,6 +397,7 @@ async function main() {
   if (cmd === 'match') return require('./match.cjs').run(rest);
   if (cmd === 'found' || cmd === 'claim') return require('./match.cjs').run(['claim', ...f._]);
   if (cmd === 'log') return console.log(log.tail(Number(f._[0]) || 20));
+  if (cmd === 'web') { const out = await require('./web.cjs').run(f._); if (out) console.log(out); return; }
   if (cmd === 'clipboard') return console.log(clipboard());
   if (cmd === 'setup' || cmd === 'update') return console.log(require('./install.cjs').run([cmd]));
   if (cmd === 'skill') return console.log(require('./install.cjs').run(rest));
