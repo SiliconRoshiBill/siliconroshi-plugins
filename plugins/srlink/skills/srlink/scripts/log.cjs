@@ -4,13 +4,15 @@
 //  Where:  ~/.srlink/logs/YYYY-MM-DD.jsonl   (SRLINK_HOME moves it)
 //          Same folder on macOS, Linux and Windows, next to the
 //          config and sync.log, so "send me ~/.srlink/logs" is the
-//          whole support instruction. Kept 14 days.
+//          whole support instruction. Kept forever (about 30 MB a
+//          year); `srlink web` shows them in a browser.
 //
 //  What:   one JSON line per request --
 //            ts      UTC instant          local  the user's wall clock
 //            rid     request id, also sent as x-srlink-request-id,
 //                    so the server's own logs find the same request
 //            via     which entry point: "srlink share", "hook", "sync"...
+//            agent   which AI ran it: "Claude Code", "Codex"...
 //            method, url, sent (body), status, ms, got (reply) | error
 //          Tokens, device codes and passwords are never written.
 //
@@ -22,7 +24,6 @@
 const fs = require('fs');
 const path = require('path');
 
-const KEEP_DAYS = 14;
 const MAX_FIELD = 1500;
 const SECRET = /token|device_code|secret|password|authorization/i;
 
@@ -32,6 +33,14 @@ const logDir = () => path.join(process.env.SRLINK_HOME || path.join(require('os'
 function via() {
   const script = path.basename(process.argv[1] || 'node', '.cjs');
   return script === 'srlink' ? `srlink ${process.argv[2] || ''}`.trim() : script;
+}
+
+/* Which AI on this computer ran SRlink, from its environment. */
+function agentName() {
+  if (process.env.CLAUDECODE) return 'Claude Code';
+  if (process.env.GEMINI_CLI) return 'Gemini CLI';
+  if (Object.keys(process.env).some((k) => k.startsWith('CODEX_'))) return 'Codex';
+  return 'SRlink plugin';
 }
 
 /* Deep copy with every secret-looking key blanked. */
@@ -47,23 +56,14 @@ const clip = (v) => {
   return s.length > MAX_FIELD ? `${s.slice(0, MAX_FIELD)}...(${s.length} chars)` : JSON.parse(s);
 };
 
-function prune(dir) {
-  const cutoff = Date.now() - KEEP_DAYS * 86400000;
-  for (const f of fs.readdirSync(dir)) {
-    if (/^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f) && Date.parse(f.slice(0, 10)) < cutoff) fs.rmSync(path.join(dir, f), { force: true });
-  }
-}
-
 function record(entry) {
   try {
     const dir = logDir();
     const now = new Date();
     const file = path.join(dir, `${now.toISOString().slice(0, 10)}.jsonl`);
-    const fresh = !fs.existsSync(file);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const line = { ts: now.toISOString(), local: now.toString().slice(4, 33), via: via(), ...entry, sent: clip(entry.sent), got: clip(entry.got) };
+    const line = { ts: now.toISOString(), local: now.toString().slice(4, 33), via: via(), agent: agentName(), ...entry, sent: clip(entry.sent), got: clip(entry.got) };
     fs.appendFileSync(file, JSON.stringify(line) + '\n', { mode: 0o600 });
-    if (fresh) prune(dir);
   } catch { /* a log that cannot be written must not stop the request */ }
 }
 
@@ -84,4 +84,4 @@ function tail(n = 20) {
   return [`${dir}`, ...lines.map(row)].join('\n');
 }
 
-module.exports = { record, tail, redact, logDir };
+module.exports = { record, tail, redact, logDir, agentName };

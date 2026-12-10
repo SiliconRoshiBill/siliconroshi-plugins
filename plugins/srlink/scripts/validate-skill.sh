@@ -41,7 +41,9 @@ check "cli: production default"  grep -qF "'https://www.siliconroshi.ai'" skills
 check "json: plugin.json"        node -e 'JSON.parse(require("fs").readFileSync(".claude-plugin/plugin.json"))'
 check "json: hooks.json"         node -e 'JSON.parse(require("fs").readFileSync("hooks/hooks.json"))'
 check "no personal paths"        absent '/U[s]ers/|/h[o]me/[a-z]'
-check "no localhost defaults"    absent 'localhost|127\.0\.0\.1'
+# The local log page (srlink web) is meant to live on 127.0.0.1; everything
+# else must never default to a local server.
+check "no localhost defaults"    bash -c '! grep -rqE "localhost|127\.0\.0\.1" --exclude-dir=.git --exclude=validate-skill.sh --exclude=PACKAGING-REPORT.md --exclude="web*.cjs" .'
 check "no token-like strings"    absent '(sk-[A-Za-z0-9]{20,}|Bearer [A-Za-z0-9._-]{20,})'
 
 exit "$fail"

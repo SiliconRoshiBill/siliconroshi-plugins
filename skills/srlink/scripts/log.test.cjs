@@ -29,10 +29,16 @@ test('record + tail: one JSON line per request, shown back in plain words', () =
   assert.match(text, /ERROR ECONNREFUSED/);
 });
 
-test('record: old day files are pruned when a new day starts', () => {
+test('record: old day files are kept forever', () => {
   const old = path.join(log.logDir(), '2000-01-01.jsonl');
   fs.writeFileSync(old, '{}\n');
   fs.rmSync(path.join(log.logDir(), `${new Date().toISOString().slice(0, 10)}.jsonl`));
   log.record({ rid: 'r3', method: 'GET', url: 'u', status: 200, ms: 1 });
-  assert.equal(fs.existsSync(old), false);
+  assert.equal(fs.existsSync(old), true);
+});
+
+test('record: each line says which AI made the request', () => {
+  const day = path.join(log.logDir(), `${new Date().toISOString().slice(0, 10)}.jsonl`);
+  const last = JSON.parse(fs.readFileSync(day, 'utf8').trim().split('\n').pop());
+  assert.equal(last.agent, log.agentName());
 });
