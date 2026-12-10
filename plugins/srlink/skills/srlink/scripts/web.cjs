@@ -9,8 +9,8 @@
 //    node srlink.cjs web install      keep it running (macOS launchd)
 //    node srlink.cjs web uninstall | status
 //
-//  Self-contained (Node built-ins + web-page.cjs only): `install`
-//  copies both files to ~/.srlink/web/, so plugin upgrades that move
+//  Self-contained (Node built-ins + web-page.cjs + log.cjs): `install`
+//  copies the three files to ~/.srlink/web/, so plugin upgrades that move
 //  the plugin folder never break the running page.
 // ============================================================
 
@@ -19,6 +19,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const { execFileSync, spawn } = require('child_process');
+const { categoryOf } = require('./log.cjs');
 
 const PORT = Number(process.env.SRLINK_WEB_PORT) || 12108;
 const HOME = () => process.env.SRLINK_HOME || path.join(os.homedir(), '.srlink');
@@ -59,17 +60,22 @@ function readDay(day) {
   return entries;
 }
 
+/* Lines before 0.1.60 carry no category: work it out from the route. */
+const kind = (e) => e.category || categoryOf(e.url);
+const KINDS = ['project', 'posts', 'feed', 'notify', 'account', 'other'];
+
 const failed = (e) => Boolean(e.error) || Number(e.status) >= 400;
 const routeOf = (url) => { try { return new URL(url).pathname; } catch { return url || ''; } };
 
 /* One table row: everything but the bodies. */
 function row(day, e, n) {
-  return { day, n, local: e.local || e.ts || '', via: e.via || '', agent: e.agent || '', method: e.method || '',
+  return { day, n, local: e.local || e.ts || '', category: kind(e), via: e.via || '', agent: e.agent || '', method: e.method || '',
     path: routeOf(e.url), status: e.status ?? null, ms: e.ms ?? null, rid: e.rid || '', error: e.error || '' };
 }
 
 function matches(e, f) {
   if (f.errors && !failed(e)) return false;
+  if (f.category && kind(e) !== f.category) return false;
   if (f.via && e.via !== f.via) return false;
   if (f.agent && (e.agent || '') !== f.agent) return false;
   return !f.q || JSON.stringify(e).toLowerCase().includes(f.q);
@@ -86,7 +92,7 @@ function days() {
 }
 
 function filters(params) {
-  return { q: (params.get('q') || '').toLowerCase(), via: params.get('via') || '', agent: params.get('agent') || '', errors: params.get('errors') === '1' };
+  return { q: (params.get('q') || '').toLowerCase(), category: params.get('category') || '', via: params.get('via') || '', agent: params.get('agent') || '', errors: params.get('errors') === '1' };
 }
 
 /* Rows of one day, or of every day (newest first) when day is "all". */
@@ -104,10 +110,10 @@ function rows(day, params) {
 
 /* The names in the filter menus. */
 function facets() {
-  const via = new Set(), agent = new Set();
-  for (const d of dayFiles().keys()) for (const e of readDay(d)) { via.add(e.via || ''); agent.add(e.agent || ''); }
+  const via = new Set(), agent = new Set(), count = Object.fromEntries(KINDS.map((k) => [k, 0]));
+  for (const d of dayFiles().keys()) for (const e of readDay(d)) { via.add(e.via || ''); agent.add(e.agent || ''); count[kind(e)] += 1; }
   const clean = (s) => [...s].filter(Boolean).sort();
-  return { via: clean(via), agent: clean(agent), home: HOME() };
+  return { category: KINDS.map((name) => ({ name, count: count[name] })), via: clean(via), agent: clean(agent), home: HOME() };
 }
 
 /* ------------------------------------------------------------
@@ -176,11 +182,11 @@ function openBrowser(url) {
   try { spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true }).unref(); } catch { /* the URL is printed anyway */ }
 }
 
-/* The copy launchd runs: two self-contained files. */
+/* The copy launchd runs: three self-contained files. */
 const COPY = () => path.join(HOME(), 'web');
 function copySelf() {
   fs.mkdirSync(COPY(), { recursive: true, mode: 0o700 });
-  for (const f of ['web.cjs', 'web-page.cjs']) fs.copyFileSync(path.join(__dirname, f), path.join(COPY(), f));
+  for (const f of ['web.cjs', 'web-page.cjs', 'log.cjs']) fs.copyFileSync(path.join(__dirname, f), path.join(COPY(), f));
   return path.join(COPY(), 'web.cjs');
 }
 

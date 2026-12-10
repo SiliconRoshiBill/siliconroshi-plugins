@@ -42,3 +42,17 @@ test('record: each line says which AI made the request', () => {
   const last = JSON.parse(fs.readFileSync(day, 'utf8').trim().split('\n').pop());
   assert.equal(last.agent, log.agentName());
 });
+
+test('categoryOf: every route SRlink calls falls in one kind of work', () => {
+  const kind = (r) => log.categoryOf(`https://x${r}`);
+  assert.equal(kind('/api/srlink/device/poll'), 'account');
+  assert.equal(kind('/api/srlink/handles'), 'account');
+  assert.equal(kind('/api/srlink/posts/mine'), 'posts');
+  assert.equal(kind('/api/srlink/to-check'), 'posts');
+  assert.equal(kind('/api/srlink/unmatched'), 'feed');
+  assert.equal(kind('/api/srlink/creator'), 'feed');
+  assert.equal(kind('/api/srlink/broadcasts'), 'notify');
+  assert.equal(kind('/api/srlink/project/2/decide'), 'project');
+  assert.equal(kind('/api/srlink/postsX'), 'other');
+  assert.equal(log.categoryOf('not a url'), 'other');
+});

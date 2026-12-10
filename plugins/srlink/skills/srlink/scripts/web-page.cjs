@@ -49,12 +49,12 @@ pre{margin:0;background:var(--code);border:1px solid var(--line);border-radius:6
 `;
 
 const WORDS = {
-  zh: { title: 'SRlink 本地记录', all: '全部日子', search: '搜索：帖子标题、名字、地址、编号……', via: '全部命令', agent: '全部 AI',
+  zh: { title: 'SRlink 本地记录', cat: '全部分类', kind: '分类', kinds: { project: '项目任务', posts: '发帖', feed: '互动', notify: '通知', account: '账号', other: '其他' }, all: '全部日子', search: '搜索：帖子标题、名字、地址、编号……', via: '全部命令', agent: '全部 AI',
     errors: '只看出错', lang: 'EN', time: '时间', cmd: '命令', ai: 'AI', req: '请求', st: '结果', ms: '耗时', rid: '编号',
     rows: (n, c) => `${n} 条${c ? '(只显示最新 500 条，请缩小范围)' : ''}`, none: '没有记录', sent: '发出去的', got: '收回来的',
     url: '地址', when: '时间', err: '错误', pick: '点一行看详情', day: (d, n, e) => `${d} · ${n} 次往来${e ? ` · ${e} 次出错` : ''}`,
     note: '只在这台电脑上，只能看，登录凭证从不记录。' },
-  en: { title: 'SRlink local log', all: 'All days', search: 'Search: post title, name, URL, request id...', via: 'All commands', agent: 'All AIs',
+  en: { title: 'SRlink local log', cat: 'All kinds', kind: 'Kind', kinds: { project: 'Project tasks', posts: 'Posts', feed: 'Feed & comments', notify: 'Notifications', account: 'Account', other: 'Other' }, all: 'All days', search: 'Search: post title, name, URL, request id...', via: 'All commands', agent: 'All AIs',
     errors: 'Errors only', lang: '中文', time: 'Time', cmd: 'Command', ai: 'AI', req: 'Request', st: 'Result', ms: 'ms', rid: 'Request id',
     rows: (n, c) => `${n} rows${c ? ' (newest 500 only; narrow the search)' : ''}`, none: 'Nothing here', sent: 'Sent', got: 'Received',
     url: 'URL', when: 'When', err: 'Error', pick: 'Click a row to see the full exchange', day: (d, n, e) => `${d} · ${n} requests${e ? ` · ${e} errors` : ''}`,
@@ -64,7 +64,7 @@ const WORDS = {
 const SCRIPT = `
 const WORDS = __WORDS__;
 let lang = localStorage.getItem('srlink-lang') || (navigator.language.startsWith('zh') ? 'zh' : 'en');
-const S = { day: null, q: '', via: '', agent: '', errors: false, sel: null };
+const S = { day: null, q: '', category: '', via: '', agent: '', errors: false, sel: null };
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 const get = (u) => fetch(u).then((r) => r.json());
@@ -74,6 +74,7 @@ const show = (v) => (typeof v === 'string' ? v : JSON.stringify(v ?? null, null,
 function words() {
   document.title = w().title; $('t').textContent = w().title; $('lang').textContent = w().lang;
   $('q').placeholder = w().search; $('errl').textContent = w().errors; $('note').textContent = w().note;
+  $('cat').options[0].textContent = w().cat; [...$('cat').options].slice(1).forEach((o) => { o.textContent = w().kinds[o.value] + ' · ' + o.dataset.n; });
   $('via').options[0].textContent = w().via; $('agent').options[0].textContent = w().agent;
 }
 
@@ -95,6 +96,8 @@ async function loadDays() {
 async function loadFacets() {
   const f = await get('/api/facets');
   $('home').textContent = f.home;
+  const cat = $('cat'); cat.replaceChildren(cat.options[0]);
+  f.category.forEach((c) => { const o = el('option', '', w().kinds[c.name] + ' · ' + c.count); o.value = c.name; o.dataset.n = c.count; cat.append(o); });
   for (const k of ['via', 'agent']) {
     const sel = $(k); const keep = sel.options[0]; sel.replaceChildren(keep);
     f[k].forEach((v) => sel.append(el('option', '', v)));
@@ -102,16 +105,16 @@ async function loadFacets() {
 }
 
 async function loadRows() {
-  const p = new URLSearchParams({ q: S.q, via: S.via, agent: S.agent, errors: S.errors ? '1' : '' });
+  const p = new URLSearchParams({ q: S.q, category: S.category, via: S.via, agent: S.agent, errors: S.errors ? '1' : '' });
   const { rows, capped } = await get('/api/day/' + S.day + '?' + p);
   $('sum').textContent = w().rows(rows.length, capped);
-  const head = el('tr'); [w().time, w().cmd, w().ai, w().req, w().st, w().ms, w().rid].forEach((h) => head.append(el('th', '', h)));
+  const head = el('tr'); [w().time, w().kind, w().cmd, w().ai, w().req, w().st, w().ms, w().rid].forEach((h) => head.append(el('th', '', h)));
   const body = rows.map((r) => {
     const tr = el('tr', 'r' + (S.sel && S.sel.day === r.day && S.sel.n === r.n ? ' sel' : ''));
     const when = S.day === 'all' ? r.day + ' ' + clock(r.local) : clock(r.local);
     const st = r.error ? 'ERROR ' + r.error : String(r.status ?? '');
     const bad = r.error || r.status >= 400;
-    [[when], [r.via], [r.agent], [(r.method + ' ' + r.path).trim(), 'p'], [st, bad ? 'bad' : 'ok'], [r.ms ?? ''], [r.rid]]
+    [[when], [w().kinds[r.category] || r.category], [r.via], [r.agent], [(r.method + ' ' + r.path).trim(), 'p'], [st, bad ? 'bad' : 'ok'], [r.ms ?? ''], [r.rid]]
       .forEach(([v, c]) => tr.append(el('td', c || '', String(v))));
     tr.onclick = () => { S.sel = { day: r.day, n: r.n }; loadRows(); loadEntry(); };
     return tr;
@@ -127,7 +130,7 @@ async function loadEntry() {
   const e = await get('/api/entry/' + S.sel.day + '/' + S.sel.n);
   const box = $('detail'); box.replaceChildren(el('h2', '', (e.method || '') + ' ' + (e.url || '')));
   const kv = el('div', 'kv');
-  [[w().when, e.local || e.ts], [w().cmd, e.via], [w().ai, e.agent], [w().st, e.error ? 'ERROR ' + e.error : e.status], [w().ms, e.ms], [w().rid, e.rid]]
+  [[w().when, e.local || e.ts], [w().kind, w().kinds[e.category] || e.category], [w().cmd, e.via], [w().ai, e.agent], [w().st, e.error ? 'ERROR ' + e.error : e.status], [w().ms, e.ms], [w().rid, e.rid]]
     .forEach(([k, v]) => { if (v !== undefined && v !== '') { kv.append(el('b', '', k), el('span', '', String(v))); } });
   box.append(kv, el('h3', '', w().sent), el('pre', '', show(e.sent)), el('h3', '', w().got), el('pre', '', show(e.got ?? e.raw)));
   box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -135,6 +138,7 @@ async function loadEntry() {
 
 let timer;
 $('q').oninput = (ev) => { clearTimeout(timer); timer = setTimeout(() => { S.q = ev.target.value.trim(); loadRows(); }, 250); };
+$('cat').onchange = (ev) => { S.category = ev.target.value; loadRows(); };
 $('via').onchange = (ev) => { S.via = ev.target.value; loadRows(); };
 $('agent').onchange = (ev) => { S.agent = ev.target.value; loadRows(); };
 $('err').onchange = (ev) => { S.errors = ev.target.checked; loadRows(); };
@@ -148,7 +152,7 @@ function html() {
 <title>SRlink</title><style>${CSS}</style></head><body>
 <header><h1 id="t"></h1><span class="home" id="home"></span><span class="sp"></span><span class="home" id="note"></span><button id="lang"></button></header>
 <div class="wrap"><nav id="days"></nav><main>
-<div class="bar"><input type="search" id="q"><select id="via"><option value=""></option></select><select id="agent"><option value=""></option></select>
+<div class="bar"><input type="search" id="q"><select id="cat"><option value=""></option></select><select id="via"><option value=""></option></select><select id="agent"><option value=""></option></select>
 <label><input type="checkbox" id="err"> <span id="errl"></span></label></div>
 <div class="sum" id="sum"></div><div id="rows"></div><div class="detail" id="detail"></div>
 </main></div><script>${script}</script></body></html>`;

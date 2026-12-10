@@ -13,6 +13,8 @@
 //                    so the server's own logs find the same request
 //            via     which entry point: "srlink share", "hook", "sync"...
 //            agent   which AI ran it: "Claude Code", "Codex"...
+//            category what kind of work: account, posts, feed, notify,
+//                    project (team tasks), other -- from the route
 //            method, url, sent (body), status, ms, got (reply) | error
 //          Tokens, device codes and passwords are never written.
 //
@@ -43,6 +45,26 @@ function agentName() {
   return 'SRlink plugin';
 }
 
+/* ------------------------------------------------------------
+ *  Category: what kind of work a request was, from its route.
+ *  First match wins. A caller may pass entry.category itself.
+ *  web.cjs uses the same table for lines written before 0.1.60.
+ * ------------------------------------------------------------ */
+const CATEGORIES = [
+  ['project', /^\/api\/(srlink\/)?(project|team|tasks?)(\/|$)/],
+  ['account', /^\/api\/srlink\/(device|tokens|handles|login|logout)(\/|$)/],
+  ['notify', /^\/api\/(srlink\/broadcasts?|push)(\/|$)/],
+  ['posts', /^\/api\/srlink\/(posts|due|to-check)(\/|$)/],
+  ['feed', /^\/api\/srlink\/(feed|interact|observed|unmatched|known|claim|following|creator)(\/|$)/],
+];
+
+function categoryOf(url) {
+  let route = '';
+  try { route = new URL(url).pathname; } catch { route = String(url || ''); }
+  const hit = CATEGORIES.find(([, re]) => re.test(route));
+  return hit ? hit[0] : 'other';
+}
+
 /* Deep copy with every secret-looking key blanked. */
 function redact(value) {
   if (Array.isArray(value)) return value.map(redact);
@@ -62,7 +84,7 @@ function record(entry) {
     const now = new Date();
     const file = path.join(dir, `${now.toISOString().slice(0, 10)}.jsonl`);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const line = { ts: now.toISOString(), local: now.toString().slice(4, 33), via: via(), agent: agentName(), ...entry, sent: clip(entry.sent), got: clip(entry.got) };
+    const line = { ts: now.toISOString(), local: now.toString().slice(4, 33), via: via(), agent: agentName(), category: categoryOf(entry.url), ...entry, sent: clip(entry.sent), got: clip(entry.got) };
     fs.appendFileSync(file, JSON.stringify(line) + '\n', { mode: 0o600 });
   } catch { /* a log that cannot be written must not stop the request */ }
 }
@@ -84,4 +106,4 @@ function tail(n = 20) {
   return [`${dir}`, ...lines.map(row)].join('\n');
 }
 
-module.exports = { record, tail, redact, logDir, agentName };
+module.exports = { record, tail, redact, logDir, agentName, categoryOf, CATEGORIES };
