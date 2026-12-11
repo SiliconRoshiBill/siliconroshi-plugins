@@ -90,6 +90,7 @@ test('brief: goal, open milestones, AGENTS.md, my agent file and the skills, in 
   routes['GET /api/projects/reachhomesafe/brief'] = [200, BRIEF];
   assert.equal(await project.run(srlink, ['brief']), [
     'SRdesk > reachhomesafe brief for lucy. Follow it in this project\'s work.',
+    'You act as this person\'s SR Secretary (kind sr-secretary, agents/sr-secretary.md in the SRlink skill). In a captain job you act as the project\'s PM agent (kind pm, agents/pm.md), following the PM agent card below.',
     '',
     '== Goal (PROJECT.md) ==',
     '# Reach Home Safe\nHelp people get home safe.',
@@ -125,6 +126,46 @@ test('brief: my private memory comes right after my agent file; an empty one say
   assert.match(await project.run(srlink, ['brief']), /Lucy writes the flyers\.\n\n== What Lucy taught you \(private\) ==\n {2}1\. 2026-12-10 Pick the free tool without asking\.\n {2}2\. 2026-12-10 Ask me before anything that costs money\.\n\n== Shared skills ==/);
   routes['GET /api/projects/reachhomesafe/brief'] = [200, { ...BRIEF, memory: { ...memory, lines: [] } }];
   assert.match(await project.run(srlink, ['brief']), /== What Lucy taught you \(private\) ==\n\(nothing yet: srlink project remember "<lesson>"\)\n/);
+});
+
+test('brief: the PM agent card and my own employees come after my memory', async () => {
+  const scout = { name: 'scout', display: 'Scout', kind: 'researcher', owner: 'lucy', serves: 'one person', scope: ['project-repo', 'project-files'] };
+  routes['GET /api/projects/reachhomesafe/brief'] = [200, { ...BRIEF, pm: '---\nkind: pm\n---\nSize tasks small.', employees: [scout] }];
+  assert.match(await project.run(srlink, ['brief']), /Lucy writes the flyers\.\n\n== PM agent \(agents\/pm\.md\) ==\n---\nkind: pm\n---\nSize tasks small\.\n\n== Your employees ==\n {2}scout: Scout, kind researcher, serves one person, may touch project-repo, project-files\n\n== Shared skills ==/);
+  routes['GET /api/projects/reachhomesafe/brief'] = [200, { ...BRIEF, pm: null, employees: [] }];
+  assert.match(await project.run(srlink, ['brief']), /== PM agent \(agents\/pm\.md\) ==\nnone: the repo has no agents\/pm\.md\n\n== Shared skills ==/);
+});
+
+test('employees, hire, fire: the list, one file sent as { text }, a pull request when it needs the coordinator', async () => {
+  routes['GET /api/projects/reachhomesafe/employees'] = [200, { kinds: ['researcher', 'sr-secretary', 'pm'], defaults: ['sr-secretary', 'pm'], employees: [{ name: 'scout', display: 'Scout', kind: 'researcher', owner: 'lucy', serves: 'one person', scope: ['project-repo'] }], left_out: [{ path: 'agents/hog.md', why: 'scope billing is outside its owner\'s' }] }];
+  assert.equal(await project.run(srlink, ['employees']), [
+    'SRdesk > agent kinds: sr-secretary, pm (default), researcher',
+    'employees:',
+    '  scout: Scout, kind researcher, serves one person, may touch project-repo, works for lucy',
+    'left out (fix the file):',
+    '  agents/hog.md: scope billing is outside its owner\'s',
+  ].join('\n'));
+
+  const file = path.join(home, 'employee.md');
+  fs.writeFileSync(file, '---\nname: scout\ngoal: Find sources.\n---\n');
+  routes['POST /api/projects/reachhomesafe/employees'] = [200, { name: 'scout', kind: 'scout', display: 'Scout', owner: 'lucy', files: ['agents/kinds/scout.md', 'agents/scout.md'], committed: true }];
+  assert.equal(await project.run(srlink, ['hire', '--file', file]), 'SRdesk > hired Scout (scout, kind scout); it works for you now.\n  agents/kinds/scout.md\n  agents/scout.md');
+  assert.deepEqual(json('POST', '/api/projects/reachhomesafe/employees'), { text: '---\nname: scout\ngoal: Find sources.\n---\n' });
+  routes['POST /api/projects/reachhomesafe/employees'] = [200, { name: 'herald', display: 'Herald', committed: false, pull: 'https://github.com/x/y/pull/9', slack: 'https://slack.example/p9' }];
+  assert.equal(await project.run(srlink, ['hire', '--file', file]), 'SRdesk > Herald waits for the coordinator\'s yes (it serves the project or posts in Slack).\n  https://github.com/x/y/pull/9\n  Slack: https://slack.example/p9');
+
+  fs.writeFileSync(file, 'x'.repeat(5000));
+  seen = [];
+  await assert.rejects(project.run(srlink, ['hire', '--file', file]), /over 4096 bytes/);
+  assert.equal(seen.length, 0, 'refused before any request');
+
+  routes['DELETE /api/projects/reachhomesafe/employees/scout'] = [200, { fired: 'scout', kind_removed: 'researcher' }];
+  assert.equal(await project.run(srlink, ['fire', 'scout']), 'SRdesk > fired scout; kind researcher removed.');
+});
+
+test('a task with the PM agent\'s points waiting for the coordinator says so', async () => {
+  routes['GET /api/projects/reachhomesafe/tasks'] = [200, [{ ...TASK, status: 'todo', owner: null, due: null, points: null, suggested: 3 }]];
+  assert.equal(await project.run(srlink, ['tasks']), '  #7 Flyer  [todo, 3 points suggested]');
 });
 
 test('remember, memory, forget: one line to SRdesk, the numbered list back, a line removed', async () => {

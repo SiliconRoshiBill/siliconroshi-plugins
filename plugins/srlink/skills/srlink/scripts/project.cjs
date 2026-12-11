@@ -25,6 +25,9 @@
 //    srlink project remember "<lesson>" [p]   teach my SR Secretary one line (private)
 //    srlink project memory [p]            what I taught it, numbered
 //    srlink project forget <n> [p]        remove line n
+//    srlink project employees [p]         agent kinds and employees
+//    srlink project hire --file employee.md [p]   hire my own employee
+//    srlink project fire <name> [p]       fire one (its owner or the coordinator)
 //
 //  --project p may be left out when the user is in one project.
 //  Text files up to 1 MB go inline (they land in the repo); any
@@ -33,13 +36,15 @@
 //
 //  Shapes (SRdesk contracts 3, 5, 6, 11 and 13):
 //    Task   { number, title, status, owner, awaiting, due, milestone, points,
-//             sprint, approach, url }   (approach: posted since the latest claim)
+//             suggested, sprint, approach, url }   (approach: posted since the latest
+//             claim; suggested: the PM agent's points, until the coordinator confirms)
 //    Result { task: Task, comment, slack }
 //    Inbox  { me, decide[], review[], redo[], mine[] } of Task
-//    Brief  { project, me, goal, agents, mine, memory: { heading, lines },
+//    Brief  { project, me, goal, agents, mine, memory: { heading, lines }, pm, employees,
 //             skills: [{ name, description, path }], milestones: [{ title, due, open, closed }] }
 //    Memory { lines: [{ n, text }] }   (Contract 13: only the caller's own, never shared)
 //    Discussion { task: Task, comments: [{ who, at, text }], slack }  (oldest first, last 50)
+//    Employees { kinds, defaults, employees: [{ name, display, kind, owner, serves, scope }], left_out }
 // ============================================================
 'use strict';
 
@@ -53,6 +58,7 @@ const WAITING = [['decide', 'to decide'], ['review', 'to review'], ['redo', 'to 
 /* SRdesk refuses to take in a task of this many points with no Approach. */
 const APPROACH_FROM_POINTS = 3;
 const APPROACH_MAX = 3 * 1024;
+const EMPLOYEE_MAX = 4 * 1024;
 
 const base = () => String(process.env.SRDESK_URL || 'https://desk.siliconroshi.ai').replace(/\/$/, '');
 const fail = (status, error) => new Error(`SRdesk > ${status} ${error || ''}`.trimEnd());
@@ -87,6 +93,7 @@ const line = (t) => `  #${t.number} ${t.title}  [${[
   t.awaiting && `waiting for ${t.awaiting}`,
   t.due && `due ${t.due}`,
   t.points && `${t.points} point${t.points === 1 ? '' : 's'}`,
+  !t.points && t.suggested && `${t.suggested} points suggested`,
   t.milestone && `milestone ${t.milestone}`,
   t.sprint && `sprint ${t.sprint}`,
   needsApproach(t) && 'approach: missing',
@@ -108,6 +115,18 @@ const memoryLines = (lines) => (lines.length ? lines.map((l) => `  ${l.n}. ${l.t
 /* The person's private lessons, right after their agent card. An older SRdesk sends none. */
 const memorySection = (m) => (m ? [`== ${m.heading} ==`, ...memoryLines(m.lines), ''] : []);
 
+/* Which agent kind the AI acts as (ROLES.md): agents/<kind>.md in this skill */
+const KIND_LINE = 'You act as this person\'s SR Secretary (kind sr-secretary, agents/sr-secretary.md in the SRlink skill). In a captain job you act as the project\'s PM agent (kind pm, agents/pm.md), following the PM agent card below.';
+
+const employeeLine = (e) => `  ${e.name}: ${e.display}, kind ${e.kind}, serves ${e.serves}, may touch ${e.scope.join(', ') || 'nothing'}`;
+
+/* The PM agent's card and the person's own employees; an older SRdesk sends neither */
+function agentsSection(b) {
+  const pm = b.pm === undefined ? [] : ['== PM agent (agents/pm.md) ==', String(b.pm || '').trim() || 'none: the repo has no agents/pm.md', ''];
+  const mine = b.employees?.length ? ['== Your employees ==', ...b.employees.map(employeeLine), ''] : [];
+  return [...pm, ...mine];
+}
+
 /* The brief, written for the AI to read before team work. */
 function briefText(b) {
   const section = (title, text) => [`== ${title} ==`, String(text || '').trim() || '(empty)', ''];
@@ -116,12 +135,14 @@ function briefText(b) {
   const mine = `Your agent (agents/${b.me}.md)`;
   return [
     `SRdesk > ${b.project} brief for ${b.me}. Follow it in this project's work.`,
+    KIND_LINE,
     '',
     ...section('Goal (PROJECT.md)', b.goal),
     '== Open milestones ==', ...(milestones.length ? milestones : ['(none)']), '',
     ...section('Every agent (AGENTS.md)', b.agents),
     ...(b.mine ? section(mine, b.mine) : [`== ${mine} ==`, `none: the repo has no agents/${b.me}.md`, '']),
     ...memorySection(b.memory),
+    ...agentsSection(b),
     '== Shared skills ==', ...(skills.length ? skills : ['(none)']),
     ...(skills.length ? [`Read one before using it: srlink project skill <name> ${b.project}`] : []),
   ].join('\n');
@@ -161,6 +182,34 @@ async function forget(srlink, f) {
   if (!/^\d+$/.test(String(n))) throw new Error('SRdesk > which line? srlink project forget <n> (srlink project memory numbers them)');
   const r = await call(srlink, 'DELETE', `/api/projects/${await pick(srlink, f, f._[2])}/memory/${n}`);
   return `SRdesk > forgot line ${r.removed}; ${r.lines} left.`;
+}
+
+/* Employees (ROLES.md): a person's own named agents with a goal */
+async function employees(srlink, f) {
+  const r = await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/employees`);
+  const own = r.kinds.filter((k) => !r.defaults.includes(k));
+  return [
+    `SRdesk > agent kinds: ${r.defaults.join(', ')} (default)${own.length ? `, ${own.join(', ')}` : ''}`,
+    ...(r.employees.length ? ['employees:', ...r.employees.map((e) => `${employeeLine(e)}, works for ${e.owner}`)] : ['no employees yet (srlink project hire --file employee.md)']),
+    ...(r.left_out?.length ? ['left out (fix the file):', ...r.left_out.map((x) => `  ${x.path}: ${x.why}`)] : []),
+  ].join('\n');
+}
+
+async function hire(srlink, f) {
+  if (f.file.length !== 1) throw new Error('SRdesk > srlink project hire --file employee.md (one file: the employee and its kind)');
+  const text = fs.readFileSync(f.file[0], 'utf8');
+  if (Buffer.byteLength(text) > EMPLOYEE_MAX) throw new Error(`SRdesk > the employee file is over ${EMPLOYEE_MAX} bytes; keep it short.`);
+  const r = await call(srlink, 'POST', `/api/projects/${await pick(srlink, f, f._[1])}/employees`, { text });
+  return r.committed
+    ? `SRdesk > hired ${r.display} (${r.name}, kind ${r.kind}); it works for you now.\n  ${r.files.join('\n  ')}`
+    : `SRdesk > ${r.display} waits for the coordinator's yes (it serves the project or posts in Slack).\n  ${r.pull}${r.slack ? `\n  Slack: ${r.slack}` : ''}`;
+}
+
+async function fire(srlink, f) {
+  const name = f._[1];
+  if (!name) throw new Error('SRdesk > which employee? srlink project fire <name> (srlink project employees lists them)');
+  const r = await call(srlink, 'DELETE', `/api/projects/${await pick(srlink, f, f._[2])}/employees/${encodeURIComponent(name)}`);
+  return `SRdesk > fired ${r.fired}${r.kind_removed ? `; kind ${r.kind_removed} removed` : ''}.`;
 }
 
 const said = (r) => [`SRdesk > ${String(r.comment || '').replace(/\*\*/g, '')}`, `  issue now: ${line(r.task).trim()}`, r.slack && `  Slack: ${r.slack}`].filter(Boolean).join('\n');
@@ -278,6 +327,9 @@ async function run(srlink, args) {
   if (cmd === 'remember') return remember(srlink, f);
   if (cmd === 'memory') return memory(srlink, f);
   if (cmd === 'forget') return forget(srlink, f);
+  if (cmd === 'employees') return employees(srlink, f);
+  if (cmd === 'hire') return hire(srlink, f);
+  if (cmd === 'fire') return fire(srlink, f);
   if (cmd === 'inbox') return inboxText(await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/inbox`));
   if (cmd === 'tasks') return (await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/tasks`)).map(line).join('\n') || 'SRdesk > no open tasks.';
   if (cmd === 'pool') return poolText(await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/pool`));
