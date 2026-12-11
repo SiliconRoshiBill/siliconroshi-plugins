@@ -220,7 +220,7 @@
       "regex": "(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\\.[A-Za-z0-9-]{1,63}){0,8}\\.[A-Za-z]{2,24}",
       "validator": "email_private",
       "context": [{"words":["example","sample","dummy","fake","placeholder","redacted","示例","例子"],"window":40,"adjust":-3}],
-      "samples": {"positive":["write to lucy.chen@gmail.com"],"negative":["info@reachhomesafe.org","help@shelter.org","user@example.com","logo@2x.png","git@github.com:a/b.git"]}
+      "samples": {"positive":["write to jane.roe.home@gmail.com"],"negative":["info@reachhomesafe.org","help@shelter.org","user@example.com","logo@2x.png","git@github.com:a/b.git"]}
     },
     {
       "id": "address-us",
@@ -297,7 +297,7 @@
       "regex": "\\b([A-Z][a-z]+(?: [A-Z][a-z]+){1,2})\\b[^.!?\\n]{0,60}?\\b(?:[Vv]ictims?|[Aa]ssaulted|[Aa]bused|[Rr]aped|[Tt]rafficked|[Ss]talked|[Bb]eaten|[Kk]idnapped|[Aa]bducted|[Mm]olested|[Hh]arassed|[Dd]omestic violence|[Ss]exual assault|[Oo]verdosed)\\b|\\b(?:[Vv]ictims?|[Aa]ssaulted|[Aa]bused|[Rr]aped|[Tt]rafficked|[Ss]talked|[Bb]eaten|[Kk]idnapped|[Aa]bducted|[Mm]olested|[Hh]arassed|[Dd]omestic violence|[Ss]exual assault|[Oo]verdosed)\\b[^.!?\\n]{0,60}?\\b([A-Z][a-z]+(?: [A-Z][a-z]+){1,2})\\b",
       "group": [1,2],
       "validator": "person_name",
-      "samples": {"positive":["Maria Lopez was assaulted near the station"],"negative":["Reach Home Safe helps victims get home","Lucy writes the flyers"]}
+      "samples": {"positive":["Maria Lopez was assaulted near the station"],"negative":["Reach Home Safe helps victims get home","Dana writes the flyers"]}
     },
     {
       "id": "victim-story-zh",

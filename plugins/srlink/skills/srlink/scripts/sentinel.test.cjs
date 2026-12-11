@@ -59,7 +59,7 @@ const QUIET = [
   ['password placeholders', 'password: ******** and password=${DB_PASSWORD}'],
   ['low-entropy fake keys', `${'sk'}-${'x'.repeat(30)} and ${'gh'}p_${'a'.repeat(36)}`],
   ['an organization name next to a victim word', 'Reach Home Safe helps victims get home'],
-  ['plain prose', 'Lucy writes the flyers for the Monday standup.'],
+  ['plain prose', 'Dana writes the flyers for the Monday standup.'],
   ['a Stripe test card', 'use the test card 4242 4242 4242 4242 in test mode'],
 ];
 
@@ -98,8 +98,8 @@ test('allow list: listed values and the extra (own) email are never flagged', ()
   const file = path.join(dir, 'sentinel.json');
   fs.writeFileSync(file, JSON.stringify({ allow: ['415-555-0123', '1234 Oak Tree Lane'] }));
   const pack = sentinel.loadPack(undefined, { rules: ['phone-us', 'email', 'address-us'].map((id) => ({ id, mode: 'warn' })) });
-  const allow = sentinel.allowList(file, ['Bill@Acme-Mail.com']);
-  const text = 'call +1 (415) 555-0123 at 1234 Oak Tree Lane or bill@acme-mail.com; not (415) 555-0199';
+  const allow = sentinel.allowList(file, ['Sam@Acme-Mail.com']);
+  const text = 'call +1 (415) 555-0123 at 1234 Oak Tree Lane or sam@acme-mail.com; not (415) 555-0199';
   assert.deepEqual(sentinel.check(text, { pack, allow }).map((h) => h.masked), ['(4…99']);
   assert.equal(sentinel.allowList(path.join(dir, 'missing.json')).size, 0);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -127,7 +127,7 @@ test('user rules: change a mode by id, disable by id, add a new rule', () => {
 
 test('decide: shadow, warn, block; a permitted rule is sent anyway; a baselined value is not asked again', () => {
   const pack = sentinel.loadPack(undefined, { rules: [{ id: 'email', mode: 'warn' }] });
-  const hits = sentinel.check('password: hunter22, write lucy.chen@gmail.com, call (415) 555-0123', { pack, key: 'k' });
+  const hits = sentinel.check('password: hunter22, write jane.roe.home@gmail.com, call (415) 555-0123', { pack, key: 'k' });
   const actions = (opts) => Object.fromEntries(sentinel.decide(hits, opts).map((h) => [h.rule, h.action]));
   assert.deepEqual(actions(), { password: 'blocked', 'phone-us': 'shadowed', email: 'warned' });
   assert.equal(actions({ permitted: new Set(['password']) }).password, 'sent anyway');

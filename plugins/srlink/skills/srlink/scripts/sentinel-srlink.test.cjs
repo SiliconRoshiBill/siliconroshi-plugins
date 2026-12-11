@@ -32,7 +32,7 @@ const server = http.createServer((req, res) => {
   req.on('end', () => {
     seen.push({ method: req.method, url: req.url, body: Buffer.concat(chunks).toString() });
     res.writeHead(200, { 'content-type': 'application/json' });
-    const reply = req.url.startsWith('/api/projects') && req.method === 'GET' ? [{ project: 'p', repo: 'a/b', me: 'lucy' }]
+    const reply = req.url.startsWith('/api/projects') && req.method === 'GET' ? [{ project: 'p', repo: 'a/b', me: 'dana' }]
       : req.method === 'PUT' ? { key: 'p/work/7/x', bytes: 1 } : { id: 1, task: { number: 7, title: 'T', status: 'review' }, comment: 'ok' };
     res.end(JSON.stringify(reply));
   });
@@ -107,7 +107,7 @@ test('--sentinel-ok for another rule does not let this one through', async () =>
 });
 
 test('shadow: written down only; nothing printed', async () => {
-  const r = await share('Call Lucy at 415-555-0177');
+  const r = await share('Call Dana at 415-555-0177');
   assert.equal(r.code, 0);
   assert.equal(r.stderr, '');
   assert.deepEqual(logLines().pop().sentinel.map((h) => [h.rule, h.action]), [['phone-us', 'shadowed']]);
@@ -115,12 +115,12 @@ test('shadow: written down only; nothing printed', async () => {
 
 test('warning: a rule raised to warn in rules.json is sent, printed, masked in the log line and the hit file', async () => {
   sentinelFile('rules.json', { rules: [{ id: 'phone-us', mode: 'warn' }] });
-  const r = await share('Call Lucy at 415-555-0123');
+  const r = await share('Call Dana at 415-555-0123');
   assert.equal(r.code, 0, r.stderr);
   assert.equal(seen.length, 1);
   assert.match(r.stderr, /SRlink sentinel > warning: phone-us in title \("41…23", masked\)\. It was sent/);
   const last = logLines().pop();
-  assert.equal(last.sent.title, 'Call Lucy at 41…23');
+  assert.equal(last.sent.title, 'Call Dana at 41…23');
   assert.deepEqual(last.sentinel.map((h) => [h.rule, h.mode, h.field, h.masked, h.action]), [['phone-us', 'warn', 'title', '41…23', 'warned']]);
   assert.doesNotMatch(logText(), /555-0123/);
   assert.equal(hitLines().pop().via, 'srlink share');
@@ -209,8 +209,8 @@ test('session start: one line when anything was caught since the last session, t
 });
 
 test('the user\'s own SRlink email is never flagged', async () => {
-  srlink.saveConfig({ token: 'srl_test', base, email: 'lucy.chen@gmail.com' });
-  const r = await share('Write to lucy.chen@gmail.com');
+  srlink.saveConfig({ token: 'srl_test', base, email: 'jane.roe.home@gmail.com' });
+  const r = await share('Write to jane.roe.home@gmail.com');
   assert.equal(r.code, 0);
   assert.doesNotMatch(r.stderr, /sentinel/);
 });
