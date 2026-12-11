@@ -32,7 +32,7 @@
 //                                                my posts found in my Claude sessions
 //    node srlink.cjs match                       fill readers' missing handles from their comments
 //    node srlink.cjs found <postId> <personId> <platform> <handle>   (old name: claim)
-//    node srlink.cjs project [inbox|tasks|propose|decide|submit|review|get ...]   team tasks on SRdesk (project.cjs)
+//    node srlink.cjs project [brief|skill|note|inbox|tasks|propose|decide|submit|review|get ...]   team projects on SRdesk (project.cjs)
 //    node srlink.cjs log [N]                     last N server requests (~/.srlink/logs)
 //    node srlink.cjs web [install|uninstall|status]   the whole log in a browser (port 12108, this computer only)
 //    node srlink.cjs clipboard                   print the clipboard (macOS, Windows, Linux)

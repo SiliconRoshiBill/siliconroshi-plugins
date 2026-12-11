@@ -9,8 +9,8 @@
 //  (intro.cjs).
 //  Every 3 hours it also asks Claude to look for posts the user
 //  published by hand on LinkedIn / X (own-posts.cjs).
-//  Every 6 hours at most, one line per SRdesk project with tasks
-//  waiting for the user (project.cjs).
+//  Every 6 hours at most, one line per SRdesk project: what waits
+//  for the user, if anything, and the brief to read (project.cjs).
 //  Also turns the background check on for a logged-in user who never
 //  had it (sync.cjs ensureScheduled), refreshes the skill copy other
 //  AIs link to (install.cjs), and once a day looks for a newer SRlink

@@ -1,7 +1,7 @@
 // ============================================================
 //  project.cjs -- against a fake SRdesk on a random port: what the
 //  user reads, what the server receives, which files are uploaded
-//  first, and the session-start line.
+//  first, the brief the AI reads, and the session-start line.
 // ============================================================
 'use strict';
 
@@ -65,6 +65,79 @@ test('inbox: the one project is picked, waiting groups read in plain words', asy
   assert.equal(await project.run(srlink, ['inbox']), 'SRdesk > lucy: nothing waits for you.');
 });
 
+test('inbox and tasks: a task in a milestone says which one', async () => {
+  routes['GET /api/projects/reachhomesafe/tasks'] = [200, [{ ...TASK, milestone: 'M1 Formal footing' }, TASK]];
+  assert.equal(await project.run(srlink, ['tasks']), [
+    '  #7 Flyer  [doing, owner lucy, due 2026-12-20, milestone M1 Formal footing]',
+    '  #7 Flyer  [doing, owner lucy, due 2026-12-20]',
+  ].join('\n'));
+  routes['GET /api/projects/reachhomesafe/inbox'] = [200, { me: 'lucy', decide: [], review: [], redo: [], mine: [{ ...TASK, milestone: 'M1 Formal footing' }] }];
+  assert.match(await project.run(srlink, ['inbox']), /working on:\n {2}#7 Flyer {2}\[doing, owner lucy, due 2026-12-20, milestone M1 Formal footing\]$/);
+});
+
+const BRIEF = {
+  project: 'reachhomesafe',
+  me: 'lucy',
+  goal: '# Reach Home Safe\nHelp people get home safe.\n',
+  agents: 'Write plainly. Never share personal information.',
+  mine: 'Lucy writes the flyers.',
+  skills: [{ name: 'flyer', description: 'Make a one-page flyer', path: 'skills/flyer/SKILL.md' }],
+  milestones: [{ title: 'M1 Formal footing', due: '2026-12-20', open: 3, closed: 2 }, { title: 'M2 Launch', due: null, open: 1, closed: 0 }],
+};
+
+test('brief: goal, open milestones, AGENTS.md, my agent file and the skills, in that order', async () => {
+  routes['GET /api/projects/reachhomesafe/brief'] = [200, BRIEF];
+  assert.equal(await project.run(srlink, ['brief']), [
+    'SRdesk > reachhomesafe brief for lucy. Follow it in this project\'s work.',
+    '',
+    '== Goal (PROJECT.md) ==',
+    '# Reach Home Safe\nHelp people get home safe.',
+    '',
+    '== Open milestones ==',
+    '  M1 Formal footing  [due 2026-12-20, 3 open, 2 closed]',
+    '  M2 Launch  [1 open, 0 closed]',
+    '',
+    '== Every agent (AGENTS.md) ==',
+    'Write plainly. Never share personal information.',
+    '',
+    '== Your agent (agents/lucy.md) ==',
+    'Lucy writes the flyers.',
+    '',
+    '== Shared skills ==',
+    '  flyer: Make a one-page flyer  (skills/flyer/SKILL.md)',
+    'Read one before using it: srlink project skill <name> reachhomesafe',
+  ].join('\n'));
+});
+
+test('brief: no agent file of my own, no milestones and no skills each get a plain line', async () => {
+  routes['GET /api/projects'] = [200, [...ONE, { project: 'srhome', repo: 'a/b', me: 'lucy' }]];
+  routes['GET /api/projects/srhome/brief'] = [200, { ...BRIEF, project: 'srhome', mine: null, skills: [], milestones: [] }];
+  const out = await project.run(srlink, ['brief', 'srhome']);
+  assert.match(out, /== Open milestones ==\n\(none\)\n/);
+  assert.match(out, /== Your agent \(agents\/lucy\.md\) ==\nnone: the repo has no agents\/lucy\.md\n/);
+  assert.match(out, /== Shared skills ==\n\(none\)$/);
+});
+
+test('skill: prints the SKILL.md text as the server sends it', async () => {
+  routes['GET /api/projects/reachhomesafe/skills/flyer'] = [200, Buffer.from('---\nname: flyer\n---\n# Flyer\n')];
+  assert.equal(await project.run(srlink, ['skill', 'flyer']), '---\nname: flyer\n---\n# Flyer\n');
+  await assert.rejects(project.run(srlink, ['skill', 'nope']), { message: 'SRdesk > 404 not found' });
+  await assert.rejects(project.run(srlink, ['skill']), /which skill\?/);
+});
+
+test('note: topic and text go to SRdesk; the saved path and link come back', async () => {
+  routes['POST /api/projects/reachhomesafe/notes'] = [200, { path: 'history/sessions/2026-12-10-lucy-flyer.md', url: 'https://github.com/x/y/blob/main/history/sessions/2026-12-10-lucy-flyer.md' }];
+  assert.equal(await project.run(srlink, ['note', 'Chose the blue flyer.', '--topic', 'flyer']), [
+    'SRdesk > saved history/sessions/2026-12-10-lucy-flyer.md',
+    '  https://github.com/x/y/blob/main/history/sessions/2026-12-10-lucy-flyer.md',
+  ].join('\n'));
+  assert.deepEqual(json('POST', '/api/projects/reachhomesafe/notes'), { topic: 'flyer', text: 'Chose the blue flyer.' });
+  seen = [];
+  await assert.rejects(project.run(srlink, ['note', 'no topic']), /--topic <topic>/);
+  await assert.rejects(project.run(srlink, ['note', '--topic', 'flyer']), /--topic <topic>/);
+  assert.equal(seen.length, 0);
+});
+
 test('--project: required with two projects; given as a flag or after inbox', async () => {
   routes['GET /api/projects'] = [200, [...ONE, { project: 'srhome', repo: 'a/b', me: 'lucy' }]];
   routes['GET /api/projects/srhome/tasks'] = [200, [TASK]];
@@ -78,6 +151,9 @@ test('propose, decide, review: the bodies SRdesk receives and the reply the user
   const out = await project.run(srlink, ['propose', '7', '--to', 'lucy', '--due', '2026-12-20']);
   assert.equal(out, 'SRdesk > lucy accepted #7\n  issue now: #7 Flyer  [doing, owner lucy, due 2026-12-20]\n  Slack: https://slack.example/p1');
   assert.deepEqual(json('POST', '/api/projects/reachhomesafe/tasks/7/propose'), { to: 'lucy', due: '2026-12-20' });
+  seen = [];
+  await project.run(srlink, ['propose', '7', '--to', 'lucy', '--due', '2026-12-20', '--milestone', 'M1 Formal footing']);
+  assert.deepEqual(json('POST', '/api/projects/reachhomesafe/tasks/7/propose'), { to: 'lucy', due: '2026-12-20', milestone: 'M1 Formal footing' });
   await project.run(srlink, ['decide', '7', 'accept', '--words', 'I can do it by Friday']);
   assert.deepEqual(json('POST', '/api/projects/reachhomesafe/tasks/7/decide'), { answer: 'accept', words: 'I can do it by Friday' });
   await project.run(srlink, ['review', '7', 'changes', '--note', 'bigger title']);
@@ -134,21 +210,31 @@ test('errors: the status and the server error, one line', async () => {
   await assert.rejects(project.run(srlink, ['decide', 'x']), /which task\?/);
 });
 
-test('reminder: one line per project with waiting items, then quiet for 6 hours', async () => {
+test('reminder: one line per project with waiting items and the brief, then quiet for 6 hours', async () => {
   routes['GET /api/projects/reachhomesafe/inbox'] = [200, { me: 'lucy', decide: [TASK], review: [TASK, TASK], redo: [], mine: [TASK] }];
   const now = Date.parse('2026-12-10T12:00:00Z');
-  assert.deepEqual(await project.reminder(srlink, now), ['SRdesk: reachhomesafe has 1 to decide, 2 to review (srlink project inbox)']);
+  assert.deepEqual(await project.reminder(srlink, now), ['SRdesk: reachhomesafe has 1 to decide, 2 to review (srlink project inbox); brief: run `srlink project brief` before team work']);
   assert.deepEqual(await project.reminder(srlink, now + project.EVERY_MS - 1000), []);
   assert.equal((await project.reminder(srlink, now + project.EVERY_MS + 1000)).length, 1);
 
   routes['GET /api/projects'] = [200, [...ONE, { project: 'srhome', repo: 'a/b', me: 'lucy' }]];
   routes['GET /api/projects/srhome/inbox'] = [200, { me: 'lucy', decide: [], review: [], redo: [], mine: [TASK] }];
   srlink.saveConfig({ token: 'srl_test' });
-  assert.deepEqual(await project.reminder(srlink, now), ['SRdesk: reachhomesafe has 1 to decide, 2 to review (srlink project inbox reachhomesafe)']);
+  assert.deepEqual(await project.reminder(srlink, now), [
+    'SRdesk: reachhomesafe has 1 to decide, 2 to review (srlink project inbox reachhomesafe); brief: run `srlink project brief reachhomesafe` before team work',
+    'SRdesk: srhome brief: run `srlink project brief srhome` before team work',
+  ]);
 });
 
-test('reminder: nothing waiting, an error, or logged out -> no line and no stamp', async () => {
+test('reminder: nothing waiting still points to the brief, once per 6 hours', async () => {
   routes['GET /api/projects/reachhomesafe/inbox'] = [200, { me: 'lucy', decide: [], review: [], redo: [], mine: [TASK] }];
+  const now = Date.parse('2026-12-10T12:00:00Z');
+  assert.deepEqual(await project.reminder(srlink, now), ['SRdesk: reachhomesafe brief: run `srlink project brief` before team work']);
+  assert.deepEqual(await project.reminder(srlink, now + 1000), []);
+});
+
+test('reminder: an error, no project, or logged out -> no line and no stamp', async () => {
+  routes['GET /api/projects'] = [200, []];
   assert.deepEqual(await project.reminder(srlink), []);
   routes['GET /api/projects'] = [500, { error: 'boom' }];
   assert.deepEqual(await project.reminder(srlink), []);
