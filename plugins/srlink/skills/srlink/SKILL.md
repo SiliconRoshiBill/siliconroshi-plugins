@@ -37,6 +37,7 @@ Read the reference named in the last column before the first command of that kin
 | "is it on SRlink?", something went wrong | `srlink mine`, then `srlink log 20` | [log](references/log.md) |
 | "show me my SRlink log", "what did SRlink send?" | `srlink web` (opens the local log page, port 12108) | [log](references/log.md) |
 | "which platforms should my followers comment on?", only LinkedIn and YouTube | `srlink ask linkedin youtube` (`srlink ask` shows it, `srlink ask all` resets); followers' feeds and alerts then show only those links | — |
+| team tasks, "what do I need to decide / review?", the "SRdesk: ... has N to decide" line at session start, accept or decline a task, hand in work, review someone's work | `srlink project inbox`, then `srlink project decide / submit / review <n> ...` after the user says what they want | [project](references/project.md) |
 | help, "how do I use SRlink", tutorial, cheat sheet | `srlink help` (`srlink help <command>`, `srlink help tutorials` lists the cheat sheet, video guides and step-by-step guides with links); show it as printed | — |
 | status | `srlink status` (login, auto-share, background check) and `srlink skill` (which AIs have it) | — |
 | install in Antigravity / Cursor / Copilot / WorkBuddy / Grok / another AI | `srlink setup`; for an AI not found: `srlink skill link <its skills folder>` | — |

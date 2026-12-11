@@ -26,7 +26,7 @@ check "frontmatter: description" grep -qE '^description: ' "$skill"
 check "skill: script path"       grep -qF 'scripts/srlink.cjs' "$skill"
 check "skill: Claude plugin root" grep -qF '${CLAUDE_PLUGIN_ROOT}/skills/srlink' "$skill"
 check "skill: auto-share default on, documents off" grep -qF 'srlink auto-share off' "$skill"
-for ref in setup publish feed automation log; do
+for ref in setup publish feed automation log project; do
   check "skill: references/$ref.md linked" grep -qF "references/$ref.md" "$skill"
   check "skill: references/$ref.md exists" test -s "skills/srlink/references/$ref.md"
 done
@@ -42,8 +42,8 @@ check "json: plugin.json"        node -e 'JSON.parse(require("fs").readFileSync(
 check "json: hooks.json"         node -e 'JSON.parse(require("fs").readFileSync("hooks/hooks.json"))'
 check "no personal paths"        absent '/U[s]ers/|/h[o]me/[a-z]'
 # The local log page (srlink web) is meant to live on 127.0.0.1; everything
-# else must never default to a local server.
-check "no localhost defaults"    bash -c '! grep -rqE "localhost|127\.0\.0\.1" --exclude-dir=.git --exclude=validate-skill.sh --exclude=PACKAGING-REPORT.md --exclude="web*.cjs" .'
+# else must never default to a local server. Tests may run a fake server there.
+check "no localhost defaults"    bash -c '! grep -rqE "localhost|127\.0\.0\.1" --exclude-dir=.git --exclude=validate-skill.sh --exclude=PACKAGING-REPORT.md --exclude="web*.cjs" --exclude="*.test.cjs" .'
 check "no token-like strings"    absent '(sk-[A-Za-z0-9]{20,}|Bearer [A-Za-z0-9._-]{20,})'
 
 exit "$fail"
