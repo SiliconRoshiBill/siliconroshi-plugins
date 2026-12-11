@@ -110,3 +110,42 @@ test('broadcast: empty or too long never reaches the server', async () => {
   await assert.rejects(broadcast([' '], false), /Nothing to send/);
   await assert.rejects(broadcast(['x'.repeat(201)], true), /200 characters/);
 });
+
+test('share: a refused post is reported to /api/srlink/share-fail; not logged in sends nothing', async () => {
+  const http = require('http');
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    let b = '';
+    req.on('data', (c) => { b += c; });
+    req.on('end', () => {
+      seen.push({ url: req.url, body: b ? JSON.parse(b) : null });
+      res.writeHead(req.url === '/api/srlink/posts' ? 400 : 200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(req.url === '/api/srlink/posts' ? { error: 'bad_links' } : { ok: true }));
+    });
+  });
+  await new Promise((r) => server.listen(0, r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'srlink-fail-'));
+  const { execFileSync } = require('child_process');
+  const run = (args) => { try { execFileSync(process.execPath, [path.join(__dirname, 'srlink.cjs'), ...args], { env: { ...process.env, SRLINK_HOME: home }, encoding: 'utf8', stdio: 'pipe' }); } catch { /* exit 1 */ } };
+  try {
+    run(['share', '--title', 'T', '--link', 'rednote=https://www.xiaohongshu.com/explore/x']);
+    assert.equal(seen.length, 0);
+    fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ token: 'srl_test', base }));
+    await new Promise((resolve) => {
+      require('child_process').execFile(process.execPath, [path.join(__dirname, 'srlink.cjs'), 'share', '--title', 'T', '--link', 'rednote=https://www.xiaohongshu.com/explore/x'],
+        { env: { ...process.env, SRLINK_HOME: home, SRLINK_URL: base } }, () => resolve());
+    });
+    const fail = seen.find((s) => s.url === '/api/srlink/share-fail');
+    assert.ok(fail, JSON.stringify(seen));
+    assert.equal(fail.body.reason, '400 bad_links');
+    assert.equal(fail.body.platform, 'xiaohongshu');
+    assert.equal(fail.body.url, 'https://www.xiaohongshu.com/explore/x');
+  } finally {
+    server.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

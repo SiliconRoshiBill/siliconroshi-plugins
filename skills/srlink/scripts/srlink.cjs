@@ -225,9 +225,27 @@ async function share({ title, summary, links, publishAt, into }) {
     publish_at: toAbsoluteISO(publishAt) || undefined,
     ...(into ? { into: Number(into) } : {}),
   };
-  const r = await api('POST', '/api/srlink/posts', body, authed());
-  if (!r.ok) throw new Error(`share failed: ${r.status} ${r.data.error || ''}`);
+  const token = authed();
+  const r = await api('POST', '/api/srlink/posts', body, token);
+  if (!r.ok) {
+    if (r.status !== 401) await reportFail({ reason: `${r.status} ${r.data.error || ''}`.trim(), title: body.title, links: body.links }, token);
+    throw new Error(`share failed: ${r.status} ${r.data.error || ''}`);
+  }
   return r.data;
+}
+
+/* A post that did not get registered is reported to SRlink (owner,
+ * 2026-12-11): before, the reason lived only in this computer's log.
+ * Best effort: never throws, sends nothing when not logged in. */
+async function reportFail({ reason, title, links }, token = loadConfig().token) {
+  if (!token) return;
+  const first = (links || [])[0] || {};
+  const body = {
+    reason, title: String(title || '').slice(0, 150),
+    platform: (links || []).map((l) => platformKey(l.platform)).join(','), url: /^https?:/.test(first.url || '') ? first.url : '',
+    version: VERSION,
+  };
+  await api('POST', '/api/srlink/share-fail', body, token).catch(() => {});
 }
 
 /* ------------------------------------------------------------
@@ -374,7 +392,10 @@ async function main() {
   if (cmd === 'share') {
     const links = f.link.map((s) => ({ platform: s.split('=')[0], url: s.slice(s.indexOf('=') + 1) }));
     const post = { title: f.title, summary: f.summary, links, publishAt: f['publish-at'] };
-    if (notOutYet(post)) return console.log(NOT_OUT);
+    if (notOutYet(post)) {
+      await reportFail({ reason: 'not_out_yet', title: post.title, links });
+      return console.log(NOT_OUT);
+    }
     return console.log(JSON.stringify(await share({ ...post, into: f.into })));
   }
   if (cmd === 'auto-share') return console.log(autoShare(f._[0]));
@@ -421,7 +442,7 @@ async function main() {
   throw new Error(`unknown command: ${cmd}\nRun "srlink help" for the list of commands.`);
 }
 
-module.exports = { api, apiBytes, authed, share, notOutYet, NOT_OUT, dropOldWaiting, feed, known, handles, handlesCached, platformKey, loadConfig, saveConfig, DIR, toISO, localTime, toAbsoluteISO, commentItems, flags, mark, broadcast, LIKES_OFF };
+module.exports = { api, apiBytes, authed, share, reportFail, notOutYet, NOT_OUT, dropOldWaiting, feed, known, handles, handlesCached, platformKey, loadConfig, saveConfig, DIR, toISO, localTime, toAbsoluteISO, commentItems, flags, mark, broadcast, LIKES_OFF };
 
 if (require.main === module) {
   main().catch((err) => {
