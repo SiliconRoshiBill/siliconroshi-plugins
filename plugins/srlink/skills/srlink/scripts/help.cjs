@@ -27,6 +27,9 @@ const COMMANDS = [
     ['feed', '', 'Members\' posts with sample comments (you write your own)', ''],
     ['mark', 'POST_ID commented|skipped [--off] [--text "the comment"]', 'Record that you commented on (or skipped) a post', ''],
   ]],
+  ['Team', [
+    ['project', '[inbox|tasks|propose|decide|submit|review|get] ...', 'Team tasks on SRdesk: what waits for you to decide or review', 'Tasks are GitHub issues of a project; SRdesk keeps them right and tells Slack.\nExamples:\n  srlink project                         your projects\n  srlink project inbox                   what waits for you\n  srlink project tasks                   open tasks\n  srlink project propose 12 --to lucy --due 2026-12-20\n  srlink project decide 12 accept --words "I can do it by Friday"\n  srlink project submit 12 --file plan.md --file flyer.png --note "first draft"\n  srlink project review 12 changes --note "bigger title"\n  srlink project get 12 --dir ./review/12\nIn more than one project? Add --project <name>.'],
+  ]],
   ['Automation', [
     ['auto-share', 'on|off', 'Auto-register posts you publish from this AI', ''],
     ['schedule', 'on [HOURS] | off | status', 'Background check of your posts (every hour by default)', 'Example: srlink schedule on 3   (every 3 hours)'],

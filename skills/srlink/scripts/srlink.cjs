@@ -32,6 +32,7 @@
 //                                                my posts found in my Claude sessions
 //    node srlink.cjs match                       fill readers' missing handles from their comments
 //    node srlink.cjs found <postId> <personId> <platform> <handle>   (old name: claim)
+//    node srlink.cjs project [inbox|tasks|propose|decide|submit|review|get ...]   team tasks on SRdesk (project.cjs)
 //    node srlink.cjs log [N]                     last N server requests (~/.srlink/logs)
 //    node srlink.cjs web [install|uninstall|status]   the whole log in a browser (port 12108, this computer only)
 //    node srlink.cjs clipboard                   print the clipboard (macOS, Windows, Linux)
@@ -126,26 +127,41 @@ const VERSION = (() => {
 })();
 
 /* The ONE door to the server: every request is logged (log.cjs) and
- * carries a request id + user-agent the server's logs can be searched by. */
-async function api(method, route, body, token, base = serverUrl()) {
+ * carries a request id + user-agent the server's logs can be searched by.
+ * `read` turns the reply into data; `payload` is what goes on the wire. */
+async function send(method, route, token, base, { type, payload, sent, read }) {
   const rid = require('crypto').randomUUID().slice(0, 8);
   const headers = {
-    'content-type': 'application/json',
+    'content-type': type,
     'user-agent': `srlink/${VERSION} (${process.platform}; ${agentName()})`,
     'x-srlink-request-id': rid,
   };
   if (token) headers.authorization = `Bearer ${token}`;
   const started = Date.now();
-  const entry = { rid, method, url: base + route, sent: body };
+  const entry = { rid, method, url: base + route, sent };
   try {
-    const res = await fetch(base + route, { method, headers, body: body ? JSON.stringify(body) : undefined });
-    const data = await res.json().catch(() => ({}));
-    log.record({ ...entry, status: res.status, ms: Date.now() - started, got: data });
+    const res = await fetch(base + route, { method, headers, body: payload });
+    const data = await read(res);
+    log.record({ ...entry, status: res.status, ms: Date.now() - started, got: Buffer.isBuffer(data) ? { bytes: data.length } : data });
     return { ok: res.ok, status: res.status, data };
   } catch (e) {
     log.record({ ...entry, ms: Date.now() - started, error: e.cause?.code || e.message });
     throw e;
   }
+}
+
+const readJson = (res) => res.json().catch(() => ({}));
+
+function api(method, route, body, token, base = serverUrl()) {
+  return send(method, route, token, base, { type: 'application/json', payload: body ? JSON.stringify(body) : undefined, sent: body, read: readJson });
+}
+
+/* Raw bytes: a file PUT up (file = { bytes, type }) or GET down. A
+ * JSON reply (a result or an error) is parsed; anything else comes
+ * back as a Buffer. The log keeps only the sizes. */
+function apiBytes(method, route, file, token, base = serverUrl()) {
+  const read = async (res) => ((res.headers.get('content-type') || '').includes('json') ? readJson(res) : Buffer.from(await res.arrayBuffer()));
+  return send(method, route, token, base, { type: file?.type || 'application/octet-stream', payload: file?.bytes, sent: file && { bytes: file.bytes.length }, read });
 }
 
 function authed() {
@@ -334,13 +350,13 @@ function autoShare(mode) {
 }
 
 function flags(argv) {
-  const out = { _: [], link: [], comment: [] };
+  const out = { _: [], link: [], comment: [], file: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith('--')) { out._.push(a); continue; }
     const key = a.slice(2);
     const val = argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true;
-    if (key === 'link' || key === 'comment') out[key].push(val); else out[key] = val;
+    if (['link', 'comment', 'file'].includes(key)) out[key].push(val); else out[key] = val;
   }
   return out;
 }
@@ -380,6 +396,7 @@ async function main() {
   if (cmd === 'ask') return console.log(JSON.stringify(await require('./ask.cjs').run(module.exports, f._)));
   if (cmd === 'handles') return console.log(JSON.stringify(await handles(f)));
   if (cmd === 'own-checked') return console.log(JSON.stringify(require('./own-posts.cjs').checked(module.exports)));
+  if (cmd === 'project') return console.log(await require('./project.cjs').run(module.exports, rest));
   if (cmd === 'intro') return console.log(JSON.stringify(await require('./intro.cjs').run(module.exports, f)));
   if (cmd === 'observed') return console.log(JSON.stringify(await observed(f.url, f.platform, f.comment)));
   /* Every word is the message; --send anywhere means send. */
@@ -404,7 +421,7 @@ async function main() {
   throw new Error(`unknown command: ${cmd}\nRun "srlink help" for the list of commands.`);
 }
 
-module.exports = { api, authed, share, notOutYet, NOT_OUT, dropOldWaiting, feed, known, handles, handlesCached, platformKey, loadConfig, saveConfig, DIR, toISO, localTime, toAbsoluteISO, commentItems, flags, mark, broadcast, LIKES_OFF };
+module.exports = { api, apiBytes, authed, share, notOutYet, NOT_OUT, dropOldWaiting, feed, known, handles, handlesCached, platformKey, loadConfig, saveConfig, DIR, toISO, localTime, toAbsoluteISO, commentItems, flags, mark, broadcast, LIKES_OFF };
 
 if (require.main === module) {
   main().catch((err) => {

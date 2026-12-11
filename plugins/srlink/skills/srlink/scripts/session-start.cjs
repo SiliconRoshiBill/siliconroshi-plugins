@@ -9,6 +9,8 @@
 //  (intro.cjs).
 //  Every 3 hours it also asks Claude to look for posts the user
 //  published by hand on LinkedIn / X (own-posts.cjs).
+//  Every 6 hours at most, one line per SRdesk project with tasks
+//  waiting for the user (project.cjs).
 //  Also turns the background check on for a logged-in user who never
 //  had it (sync.cjs ensureScheduled), refreshes the skill copy other
 //  AIs link to (install.cjs), and once a day looks for a newer SRlink
@@ -38,8 +40,9 @@ async function note() {
   const intro = await require('./intro.cjs').reminder(srlink, path.join(__dirname, 'srlink.cjs')).catch(() => []);
   let own = [];
   own = await require('./own-posts.cjs').reminder(srlink, path.join(__dirname, 'srlink.cjs')).catch(() => []);
+  const project = await require('./project.cjs').reminder(srlink).catch(() => []);
   const first = [upgrade, scheduled && `SRlink: ${scheduled} Tell the user in one line.`].filter(Boolean);
-  const lines = [...first, ...await reminders(), ...intro, ...own];
+  const lines = [...first, ...await reminders(), ...intro, ...own, ...project];
   return lines.length ? lines.join('\n') : null;
 }
 
