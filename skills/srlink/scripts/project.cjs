@@ -150,6 +150,7 @@ const BODY = {
   claim: (f) => ({ due: f.due }),
   unclaim: (f) => ({ note: f.note }),
   approach: (f) => ({ text: approachText(f) }),
+  estimate: (f) => ({ points: Number(f._[2]) }),
 };
 const TASK_COMMANDS = [...Object.keys(BODY), 'submit', 'get'];
 

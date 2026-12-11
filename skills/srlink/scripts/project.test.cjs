@@ -332,3 +332,10 @@ test('reminder: an error, no project, or logged out -> no line and no stamp', as
   assert.deepEqual(await project.reminder(srlink), []);
   assert.equal(seen.length, 0);
 });
+
+test('estimate: the coordinator sets points; SRdesk gets a number', async () => {
+  routes['POST /api/projects/reachhomesafe/tasks/12/estimate'] = [200, { task: { ...OPEN, points: 5 }, comment: 'Bill estimates 5 points.', slack: null }];
+  const out = await project.run(srlink, ['estimate', '12', '5']);
+  assert.deepEqual(json('POST', '/api/projects/reachhomesafe/tasks/12/estimate'), { points: 5 });
+  assert.match(out, /Bill estimates 5 points\./);
+});

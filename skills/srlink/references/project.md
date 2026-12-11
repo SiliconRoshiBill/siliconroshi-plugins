@@ -16,6 +16,7 @@ A team's tasks are the GitHub issues of its project repo. The repo also holds th
 | Open tasks | `srlink project tasks` |
 | Tasks anyone may claim (the pool) | `srlink project pool` |
 | Take a task from the pool | `srlink project claim <n> [--due YYYY-MM-DD]` |
+| Set a task's points (coordinator only) | `srlink project estimate <n> <points>` |
 | Put my task back in the pool | `srlink project unclaim <n> [--note "..."]` |
 | Post how I will do a task (the Approach, 3 KB at most) | `srlink project approach <n> --file approach.md` or `--text "..."` |
 | Give a task to someone, with a due date | `srlink project propose <n> --to <name> --due YYYY-MM-DD [--milestone "<milestone title>"]` |
