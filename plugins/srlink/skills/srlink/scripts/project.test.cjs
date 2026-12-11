@@ -119,6 +119,44 @@ test('brief: no agent file of my own, no milestones and no skills each get a pla
   assert.match(out, /== Shared skills ==\n\(none\)$/);
 });
 
+test('brief: my private memory comes right after my agent file; an empty one says how to teach it', async () => {
+  const memory = { heading: 'What Lucy taught you (private)', lines: [{ n: 1, text: '2026-12-10 Pick the free tool without asking.' }, { n: 2, text: '2026-12-10 Ask me before anything that costs money.' }] };
+  routes['GET /api/projects/reachhomesafe/brief'] = [200, { ...BRIEF, memory }];
+  assert.match(await project.run(srlink, ['brief']), /Lucy writes the flyers\.\n\n== What Lucy taught you \(private\) ==\n {2}1\. 2026-12-10 Pick the free tool without asking\.\n {2}2\. 2026-12-10 Ask me before anything that costs money\.\n\n== Shared skills ==/);
+  routes['GET /api/projects/reachhomesafe/brief'] = [200, { ...BRIEF, memory: { ...memory, lines: [] } }];
+  assert.match(await project.run(srlink, ['brief']), /== What Lucy taught you \(private\) ==\n\(nothing yet: srlink project remember "<lesson>"\)\n/);
+});
+
+test('remember, memory, forget: one line to SRdesk, the numbered list back, a line removed', async () => {
+  routes['POST /api/projects/reachhomesafe/memory'] = [200, { n: 3, lines: 3 }];
+  assert.equal(await project.run(srlink, ['remember', 'Next time just use Google Forms.']), 'SRdesk > remembered as line 3 of 3 (private: only you see it).');
+  assert.deepEqual(json('POST', '/api/projects/reachhomesafe/memory'), { text: 'Next time just use Google Forms.' });
+  routes['GET /api/projects/reachhomesafe/memory'] = [200, { lines: [{ n: 1, text: '2026-12-10 Next time just use Google Forms.' }] }];
+  assert.equal(await project.run(srlink, ['memory']), [
+    'SRdesk > what you taught your SR Secretary (private, 1 of 200 lines):',
+    '  1. 2026-12-10 Next time just use Google Forms.',
+  ].join('\n'));
+  routes['DELETE /api/projects/reachhomesafe/memory/1'] = [200, { removed: 1, lines: 0 }];
+  assert.equal(await project.run(srlink, ['forget', '1']), 'SRdesk > forgot line 1; 0 left.');
+  routes['POST /api/projects/reachhomesafe/memory'] = [409, { error: 'memory is full (200 lines): forget or merge old lines first' }];
+  await assert.rejects(project.run(srlink, ['remember', 'one more']), { message: 'SRdesk > 409 memory is full (200 lines): forget or merge old lines first' });
+  seen = [];
+  await assert.rejects(project.run(srlink, ['remember', '  ']), /remember "<lesson>"/);
+  await assert.rejects(project.run(srlink, ['forget', 'x']), /which line\?/);
+  assert.equal(seen.length, 0);
+});
+
+test('memory stays out of the local log: the routes and the brief\'s memory are hidden', async () => {
+  routes['POST /api/projects/reachhomesafe/memory'] = [200, { n: 1, lines: 1 }];
+  routes['GET /api/projects/reachhomesafe/brief'] = [200, { ...BRIEF, memory: { heading: 'What Lucy taught you (private)', lines: [{ n: 1, text: '2026-12-10 PRIVATE-LESSON' }] } }];
+  await project.run(srlink, ['remember', 'PRIVATE-LESSON']);
+  await project.run(srlink, ['brief']);
+  const dir = path.join(home, 'logs');
+  const logged = fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('');
+  assert.match(logged, /\/memory","sent":"\[private\]"/);
+  assert.doesNotMatch(logged, /PRIVATE-LESSON/);
+});
+
 test('skill: prints the SKILL.md text as the server sends it', async () => {
   routes['GET /api/projects/reachhomesafe/skills/flyer'] = [200, Buffer.from('---\nname: flyer\n---\n# Flyer\n')];
   assert.equal(await project.run(srlink, ['skill', 'flyer']), '---\nname: flyer\n---\n# Flyer\n');
@@ -236,9 +274,9 @@ test('pool: claimable tasks in the server order with points, milestone and sprin
 
 test('claim and unclaim: the bodies SRdesk receives and the task line after the move', async () => {
   const claimed = { ...OPEN, status: 'doing', owner: 'lucy', due: '2026-12-18' };
-  routes['POST /api/projects/reachhomesafe/tasks/12/claim'] = [200, { task: claimed, comment: '**Lucy\'s secretary (AI):** Lucy claims it from the pool, due 2026-12-18.', slack: 'https://slack.example/p2' }];
+  routes['POST /api/projects/reachhomesafe/tasks/12/claim'] = [200, { task: claimed, comment: '**Lucy\'s reachhomesafe SR Secretary (AI):** Lucy claims it from the pool, due 2026-12-18.', slack: 'https://slack.example/p2' }];
   assert.equal(await project.run(srlink, ['claim', '12', '--due', '2026-12-18']), [
-    'SRdesk > Lucy\'s secretary (AI): Lucy claims it from the pool, due 2026-12-18.',
+    'SRdesk > Lucy\'s reachhomesafe SR Secretary (AI): Lucy claims it from the pool, due 2026-12-18.',
     '  issue now: #12 Volunteer form  [doing, owner lucy, due 2026-12-18, 3 points, milestone M1 Formal footing, sprint S02, approach: missing]',
     '  Slack: https://slack.example/p2',
   ].join('\n'));
@@ -257,9 +295,9 @@ test('claim and unclaim: the bodies SRdesk receives and the task line after the 
 
 test('approach: --text or --file, trimmed, sent as { text }; over 3 KB or given twice is refused before any request', async () => {
   const done = { ...OPEN, status: 'doing', owner: 'lucy', due: '2026-12-18', approach: true };
-  routes['POST /api/projects/reachhomesafe/tasks/12/approach'] = [200, { task: done, comment: '**Lucy\'s secretary (AI):** Approach\n\nGoogle Forms, free.', slack: 'https://slack.example/p3' }];
+  routes['POST /api/projects/reachhomesafe/tasks/12/approach'] = [200, { task: done, comment: '**Lucy\'s reachhomesafe SR Secretary (AI):** Approach\n\nGoogle Forms, free.', slack: 'https://slack.example/p3' }];
   assert.equal(await project.run(srlink, ['approach', '12', '--text', '  Google Forms, free.\n']), [
-    'SRdesk > Lucy\'s secretary (AI): Approach\n\nGoogle Forms, free.',
+    'SRdesk > Lucy\'s reachhomesafe SR Secretary (AI): Approach\n\nGoogle Forms, free.',
     '  issue now: #12 Volunteer form  [doing, owner lucy, due 2026-12-18, 3 points, milestone M1 Formal footing, sprint S02]',
     '  Slack: https://slack.example/p3',
   ].join('\n'));
@@ -343,7 +381,7 @@ test('estimate: the coordinator sets points; SRdesk gets a number', async () => 
 test('discussion: the task line, then one line per entry in the user\'s time; long text wraps indented', async () => {
   const long = `${'word '.repeat(30)}end`;
   routes['GET /api/projects/reachhomesafe/tasks/7/discussion'] = [200, { task: TASK, slack: 'read 1 messages', comments: [
-    { who: "lucy's secretary", at: '2026-12-02T09:00:00.000Z', text: 'Approach\n\nUse the shelter\'s words.' },
+    { who: "lucy's SR Secretary", at: '2026-12-02T09:00:00.000Z', text: 'Approach\n\nUse the shelter\'s words.' },
     { who: 'bill', at: '2026-12-02T09:30:00.000Z', text: long },
   ] }];
   const tz = process.env.TZ;
@@ -353,7 +391,7 @@ test('discussion: the task line, then one line per entry in the user\'s time; lo
   if (tz === undefined) delete process.env.TZ;
   assert.equal(out, [
     'SRdesk > #7 Flyer  [doing, owner lucy, due 2026-12-20]',
-    "2026-12-02 09:00 lucy's secretary: Approach",
+    "2026-12-02 09:00 lucy's SR Secretary: Approach",
     '',
     "    Use the shelter's words.",
     `2026-12-02 09:30 bill: ${'word '.repeat(18)}word`,

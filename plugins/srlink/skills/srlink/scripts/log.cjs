@@ -14,7 +14,10 @@
 //            via     which entry point: "srlink share", "hook", "sync"...
 //            agent   which AI ran it: "Claude Code", "Codex"...
 //            method, url, sent (body), status, ms, got (reply) | error
-//          Tokens, device codes and passwords are never written.
+//          Tokens, device codes and passwords are never written, nor
+//          what the user taught their SR Secretary (memory routes and
+//          the brief's `memory`): that stays private even in a log
+//          sent to support.
 //
 //  Read:   node srlink.cjs log [N]     last N lines, human-readable
 //
@@ -26,6 +29,8 @@ const path = require('path');
 
 const MAX_FIELD = 1500;
 const SECRET = /token|device_code|secret|password|authorization/i;
+const PRIVATE_KEY = /^memory$/;
+const PRIVATE_ROUTE = /\/api\/projects\/[^/]+\/memory(\/|$)/;
 
 const logDir = () => path.join(process.env.SRLINK_HOME || path.join(require('os').homedir(), '.srlink'), 'logs');
 
@@ -47,7 +52,7 @@ function agentName() {
 function redact(value) {
   if (Array.isArray(value)) return value.map(redact);
   if (!value || typeof value !== 'object') return value;
-  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, SECRET.test(k) ? '[redacted]' : redact(v)]));
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, SECRET.test(k) || PRIVATE_KEY.test(k) ? '[redacted]' : redact(v)]));
 }
 
 const clip = (v) => {
@@ -62,7 +67,8 @@ function record(entry) {
     const now = new Date();
     const file = path.join(dir, `${now.toISOString().slice(0, 10)}.jsonl`);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const line = { ts: now.toISOString(), local: now.toString().slice(4, 33), via: via(), agent: agentName(), ...entry, sent: clip(entry.sent), got: clip(entry.got) };
+    const hide = PRIVATE_ROUTE.test(entry.url || '');
+    const line = { ts: now.toISOString(), local: now.toString().slice(4, 33), via: via(), agent: agentName(), ...entry, sent: hide ? '[private]' : clip(entry.sent), got: hide ? '[private]' : clip(entry.got) };
     fs.appendFileSync(file, JSON.stringify(line) + '\n', { mode: 0o600 });
   } catch { /* a log that cannot be written must not stop the request */ }
 }

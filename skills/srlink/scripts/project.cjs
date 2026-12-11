@@ -22,19 +22,23 @@
 //    srlink project review <n> accept|changes [--note "..."]
 //    srlink project get <n> [--dir ./review/<n>]
 //    srlink project discussion <n>        what people said on it (issue + Slack thread)
+//    srlink project remember "<lesson>" [p]   teach my SR Secretary one line (private)
+//    srlink project memory [p]            what I taught it, numbered
+//    srlink project forget <n> [p]        remove line n
 //
 //  --project p may be left out when the user is in one project.
 //  Text files up to 1 MB go inline (they land in the repo); any
 //  other file is PUT first (R2) and sent as its key. Every request
 //  goes through srlink's api()/apiBytes(), so it is in the local log.
 //
-//  Shapes (SRdesk contracts 3, 5, 6 and 11):
+//  Shapes (SRdesk contracts 3, 5, 6, 11 and 13):
 //    Task   { number, title, status, owner, awaiting, due, milestone, points,
 //             sprint, approach, url }   (approach: posted since the latest claim)
 //    Result { task: Task, comment, slack }
 //    Inbox  { me, decide[], review[], redo[], mine[] } of Task
-//    Brief  { project, me, goal, agents, mine, skills: [{ name, description, path }],
-//             milestones: [{ title, due, open, closed }] }
+//    Brief  { project, me, goal, agents, mine, memory: { heading, lines },
+//             skills: [{ name, description, path }], milestones: [{ title, due, open, closed }] }
+//    Memory { lines: [{ n, text }] }   (Contract 13: only the caller's own, never shared)
 //    Discussion { task: Task, comments: [{ who, at, text }], slack }  (oldest first, last 50)
 // ============================================================
 'use strict';
@@ -99,6 +103,11 @@ function inboxText(b) {
   return [`SRdesk > ${b.me}:`, ...groups.flatMap(([k, label]) => [`${label}:`, ...b[k].map(line)])].join('\n');
 }
 
+const memoryLines = (lines) => (lines.length ? lines.map((l) => `  ${l.n}. ${l.text}`) : ['(nothing yet: srlink project remember "<lesson>")']);
+
+/* The person's private lessons, right after their agent card. An older SRdesk sends none. */
+const memorySection = (m) => (m ? [`== ${m.heading} ==`, ...memoryLines(m.lines), ''] : []);
+
 /* The brief, written for the AI to read before team work. */
 function briefText(b) {
   const section = (title, text) => [`== ${title} ==`, String(text || '').trim() || '(empty)', ''];
@@ -112,6 +121,7 @@ function briefText(b) {
     '== Open milestones ==', ...(milestones.length ? milestones : ['(none)']), '',
     ...section('Every agent (AGENTS.md)', b.agents),
     ...(b.mine ? section(mine, b.mine) : [`== ${mine} ==`, `none: the repo has no agents/${b.me}.md`, '']),
+    ...memorySection(b.memory),
     '== Shared skills ==', ...(skills.length ? skills : ['(none)']),
     ...(skills.length ? [`Read one before using it: srlink project skill <name> ${b.project}`] : []),
   ].join('\n');
@@ -130,6 +140,27 @@ async function note(srlink, f) {
   const p = await pick(srlink, f, f._[2]);
   const r = await call(srlink, 'POST', `/api/projects/${p}/notes`, { topic: f.topic, text });
   return `SRdesk > saved ${r.path}\n  ${r.url}`;
+}
+
+/* Private memory (Contract 13): one route each, the caller's own file only. */
+async function remember(srlink, f) {
+  const text = f._[1];
+  if (typeof text !== 'string' || !text.trim()) throw new Error('SRdesk > srlink project remember "<lesson>" (one line)');
+  const p = await pick(srlink, f, f._[2]);
+  const r = await call(srlink, 'POST', `/api/projects/${p}/memory`, { text });
+  return `SRdesk > remembered as line ${r.n} of ${r.lines} (private: only you see it).`;
+}
+
+async function memory(srlink, f) {
+  const { lines } = await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/memory`);
+  return [`SRdesk > what you taught your SR Secretary (private, ${lines.length} of 200 lines):`, ...memoryLines(lines)].join('\n');
+}
+
+async function forget(srlink, f) {
+  const n = f._[1];
+  if (!/^\d+$/.test(String(n))) throw new Error('SRdesk > which line? srlink project forget <n> (srlink project memory numbers them)');
+  const r = await call(srlink, 'DELETE', `/api/projects/${await pick(srlink, f, f._[2])}/memory/${n}`);
+  return `SRdesk > forgot line ${r.removed}; ${r.lines} left.`;
 }
 
 const said = (r) => [`SRdesk > ${String(r.comment || '').replace(/\*\*/g, '')}`, `  issue now: ${line(r.task).trim()}`, r.slack && `  Slack: ${r.slack}`].filter(Boolean).join('\n');
@@ -244,6 +275,9 @@ async function run(srlink, args) {
   if (cmd === 'brief') return briefText(await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/brief`));
   if (cmd === 'skill') return skill(srlink, f);
   if (cmd === 'note') return note(srlink, f);
+  if (cmd === 'remember') return remember(srlink, f);
+  if (cmd === 'memory') return memory(srlink, f);
+  if (cmd === 'forget') return forget(srlink, f);
   if (cmd === 'inbox') return inboxText(await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/inbox`));
   if (cmd === 'tasks') return (await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/tasks`)).map(line).join('\n') || 'SRdesk > no open tasks.';
   if (cmd === 'pool') return poolText(await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/pool`));

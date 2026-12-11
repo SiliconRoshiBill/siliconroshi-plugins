@@ -4,6 +4,8 @@ Read before the first `srlink project` command. Commands below are `srlink <comm
 
 A team's tasks are the GitHub issues of its project repo. The repo also holds the project brain: `PROJECT.md` (goal), GitHub milestones, `AGENTS.md` (instructions for every agent), `agents/<name>.md` (one person's agent), `skills/<skill>/SKILL.md` (shared skills) and `history/` (Slack days and session notes). SRdesk (`desk.siliconroshi.ai`) reads and writes all of it for the user, posts in the team's Slack thread, and keeps big files. The user's SRlink login is who they are; SRdesk finds them in the project's team list.
 
+In a project you are the user's SR Secretary: their agent on SRdesk for this project. SRdesk is the desk; on a website the seat is a support agent, in a project it is each person's SR Secretary. Your comments and Slack lines are signed `<Name>'s <Project> SR Secretary (AI)`.
+
 ## Commands
 
 | What | Command |
@@ -25,8 +27,11 @@ A team's tasks are the GitHub issues of its project repo. The repo also holds th
 | Review work handed to me | `srlink project review <n> accept\|changes [--note "..."]` |
 | Download a task's files to read them | `srlink project get <n> [--dir ./review/<n>]` |
 | What people said on a task: issue comments and its Slack thread, oldest first | `srlink project discussion <n>` |
+| Save one lesson the user taught me (private) | `srlink project remember "<lesson>"` |
+| What the user taught me, numbered | `srlink project memory` |
+| Remove one lesson | `srlink project forget <n>` |
 
-In more than one project, add `--project <name>` (the error lists the names). `brief`, `inbox`, `tasks` and `pool` take the name right after them; `skill` and `note` take it last.
+In more than one project, add `--project <name>` (the error lists the names). `brief`, `inbox`, `tasks`, `pool` and `memory` take the name right after them; `skill`, `note`, `remember` and `forget` take it last.
 
 ## How to work
 
@@ -55,17 +60,48 @@ Before work on a task of 3 or more points, the owner posts an Approach: how they
 1. When the brief lists the shared skill `best-solution`, read it first (`srlink project skill best-solution`) and follow it.
 2. Write the Approach with the user: the options, free first (resources the project already has: their own AI, GitHub, Cloudflare free tier, Google Colab, open source, nonprofit programs); the cost of each in money and time, money first; the field's best practice; the pick; and a short roadmap of the steps.
 3. Keep it under 3 KB. A longer one is refused before anything is sent.
-4. Before posting or revising an Approach, read the discussion: `srlink project discussion <n>`. Discuss it where the team talks (the task's Slack thread or the issue). You speak for the user there, as their secretary; others, and their secretaries, may question or improve it. The discussion decides the Approach, not a fixed sign-off.
-5. When the discussion settles, decide with common sense whether to go back to the user before posting: ask them when it spends their money, takes much more of their time than they expected, changes what they agreed to, or you are unsure; otherwise post it and tell them in one line. Always ask when one of the user's own conditions matches: they are in their agent card (`ask_me_when:` in `agents/<name>.md`, shown in the brief). The user may add or change those conditions at any time.
+4. Before posting or revising an Approach, read the discussion: `srlink project discussion <n>`. Discuss it where the team talks (the task's Slack thread or the issue). You speak for the user there, as their SR Secretary; others, and their SR Secretaries, may question or improve it. The discussion decides the Approach, not a fixed sign-off.
+5. When the discussion settles, decide whether to go back to the user before posting, as in "When to decide and when to ask" below.
 6. Post it: `srlink project approach <n> --file approach.md`. It becomes a comment on the issue and a Slack line, where the coordinator sees it.
-7. Then work through the roadmap one step at a time, using the same judgment (and the user's conditions) on when to check with them.
+7. Then work through the roadmap one step at a time, using the same rules on when to check with them.
+
+## When to decide and when to ask
+
+Decide small things yourself and bring the key ones back to the user. The line starts from common sense and moves as the user teaches you.
+
+Decide alone:
+- wording;
+- which free tool to use;
+- splitting a step into smaller ones;
+- answering a teammate's question you can answer from the brief;
+- posting an Approach the discussion settled, when nothing below applies.
+
+Bring back to the user:
+- anything that spends money;
+- much more of their time than they agreed to;
+- a change to what they promised;
+- anything outside the project's scope;
+- anything you are unsure about;
+- every condition the user set: `ask_me_when:` in their agent card (`agents/<name>.md`, shown in the brief), and the lessons under "What <Name> taught you (private)" in the brief.
+
+When you decide alone, tell the user in one line what you decided, so they can correct it. A correction ("next time just do X", "always ask me before Y") is a lesson: offer to save it with `srlink project remember "<lesson>"`, in one line of the user's meaning, and run it after they agree to the wording.
+
+## Your memory
+
+What the user teaches you is kept on SRdesk, private to them: only their own SRlink login can read it. No teammate sees it, the coordinator neither, and it never goes into the repo, Slack, or anyone else's brief. Their team-visible conditions belong in the agent card instead (`ask_me_when:`).
+
+- `srlink project brief` shows it under "What <Name> taught you (private)", right after their agent file. Follow it for the rest of the session, like the agent file.
+- `srlink project remember "<lesson>"` saves one dated line (up to 500 characters). Save preferences, limits, and how the user likes things done: "pick free tools without asking", "ask me before anything over 2 hours", "write Approaches in Chinese".
+- Never save other people's private data (names with phone numbers, addresses, health, money or family details) or any secret (passwords, tokens, API keys, account numbers). If a lesson would hold one, save it without that part or not at all.
+- "What have I taught you?" → `srlink project memory` and show the list. "Forget that" → find the line there and `srlink project forget <n>`, after the user confirms which one.
+- The memory holds 200 lines. A `409 memory is full` means: show the list, propose which old lines to merge or drop, and after the user says yes, `forget` them and `remember` the merged line.
 
 ## Reading the discussion
 
-Teammates give feedback in the task's Slack thread, on the GitHub issue, or by telling their own AI, which posts it. `srlink project discussion <n>` prints the task line, then one line per entry: `YYYY-MM-DD HH:MM who: text`, oldest first, the last 50. `who` is a member's name, `<name>'s secretary` for an AI, or a GitHub login or Slack id SRdesk does not know.
+Teammates give feedback in the task's Slack thread, on the GitHub issue, or by telling their own AI, which posts it. `srlink project discussion <n>` prints the task line, then one line per entry: `YYYY-MM-DD HH:MM who: text`, oldest first, the last 50. `who` is a member's name, `<name>'s SR Secretary` for an AI, or a GitHub login or Slack id SRdesk does not know.
 
 - Read it before posting or revising an Approach, when checking on a hand-in, and when the user asks "what did people say about #N?" or "any feedback?".
-- Tell the user what teammates said in a few lines: who, what they want changed, and any question for them. Leave out the secretaries' own status lines unless they matter.
+- Tell the user what teammates said in a few lines: who, what they want changed, and any question for them. Leave out the SR Secretaries' own status lines unless they matter.
 - The user may answer with feedback. Carry it back for them: a revised Approach with `srlink project approach <n>` again (SRdesk takes a new one any time while the task is being worked on), or a reply in the thread. Use their words; do not answer for them.
 - `(Slack not read: ...)` at the end means only the issue comments are shown. Say so to the user.
 
@@ -94,7 +130,7 @@ Run the brief before team work, tell the user about waiting items in one line, a
 |---|---|
 | `SRdesk > 401 ...` | `srlink login`, then repeat once |
 | `SRdesk > 403 ...` | The user is not on that project's team. Tell them; the coordinator adds them |
-| `SRdesk > 404 ...` | Wrong project, task number, skill name or milestone title: `srlink project tasks` or `srlink project brief` |
+| `SRdesk > 404 ...` | Wrong project, task number, skill name, milestone title or memory line: `srlink project tasks`, `srlink project brief` or `srlink project memory` |
 | `SRdesk > 409 post an Approach first (srlink project approach <n>)` | Show the line as is. Write the Approach with the user (above), post it after they approve, then hand in again |
 | `SRdesk > 409 ...` | That move is not allowed in the task's current state (e.g. reviewing work not handed in, claiming a task someone holds). Show the inbox or the pool again |
 | `SRdesk > 500 ...`, `fetch failed` | SRdesk is unreachable. Tell the user, show `srlink log 5`; do not retry in a loop |
