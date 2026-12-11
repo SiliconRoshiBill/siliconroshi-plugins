@@ -54,8 +54,10 @@ Before work on a task of 3 or more points, the owner posts an Approach: how they
 1. When the brief lists the shared skill `best-solution`, read it first (`srlink project skill best-solution`) and follow it.
 2. Write the Approach with the user: the options, free first (resources the project already has: their own AI, GitHub, Cloudflare free tier, Google Colab, open source, nonprofit programs); the cost of each in money and time, money first; the field's best practice; the pick; and a short roadmap of the steps.
 3. Keep it under 3 KB. A longer one is refused before anything is sent.
-4. Show the full text to the user, who owns the task. Post it only after they approve it: `srlink project approach <n> --file approach.md`. It becomes a comment on the issue and a Slack line, where the coordinator sees it.
-5. Then work through the roadmap one step at a time, with the user's yes before each next step.
+4. Discuss it where the team talks (the task's Slack thread or the issue). You speak for the user there, as their secretary; others, and their secretaries, may question or improve it. The discussion decides the Approach, not a fixed sign-off.
+5. When the discussion settles, decide with common sense whether to go back to the user before posting: ask them when it spends their money, takes much more of their time than they expected, changes what they agreed to, or you are unsure; otherwise post it and tell them in one line. Always ask when one of the user's own conditions matches: they are in their agent card (`ask_me_when:` in `agents/<name>.md`, shown in the brief). The user may add or change those conditions at any time.
+6. Post it: `srlink project approach <n> --file approach.md`. It becomes a comment on the issue and a Slack line, where the coordinator sees it.
+7. Then work through the roadmap one step at a time, using the same judgment (and the user's conditions) on when to check with them.
 
 ## Session notes
 
