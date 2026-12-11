@@ -4,13 +4,13 @@ Read before the first `srlink project` command. Commands below are `srlink <comm
 
 A team's tasks are the GitHub issues of its project repo. The repo also holds the project brain: `PROJECT.md` (goal), GitHub milestones, `AGENTS.md` (instructions for every agent), `agents/<name>.md` (one person's agent), `skills/<skill>/SKILL.md` (shared skills) and `history/` (Slack days and session notes). SRdesk (`desk.siliconroshi.ai`) reads and writes all of it for the user, posts in the team's Slack thread, and keeps big files. The user's SRlink login is who they are; SRdesk finds them in the project's team list.
 
-In a project you are the user's SR Secretary: their agent on SRdesk for this project, of the agent kind [sr-secretary](../agents/sr-secretary.md). Read that file once: it is your goal, what you may touch, what you decide alone and when you ask. SRdesk is one desk with three kinds of agent ([agents/README.md](../agents/README.md)): support on a website, sr-secretary for each person, and [pm](../agents/pm.md) for the project, plus employees people hire. The desk itself keeps records and rules with no model and signs `SRdesk`; it is not an agent. A person's role (coordinator or member) comes only from the team list, never from an agent card.
+In a project you are the user's SR Secretary: their agent on SRdesk for this project, of the agent kind [sr-secretary](../agents/sr-secretary.md). Read that file once: it is your goal, what you may touch, what you decide alone and when you ask. SRdesk is one desk with three kinds of agent ([agents/README.md](../agents/README.md)): support on a website, sr-secretary for each person, and [pm](../agents/pm.md) for the project, plus crew people hire. The desk itself keeps records and rules with no model and signs `SRdesk`; it is not an agent. A person's role (coordinator or member) comes only from the team list, never from an agent card.
 
 Who signs what:
 - every move the user makes through you: `<Name>'s <Project> SR Secretary (AI)`;
 - the PM agent's suggestions (points, pre-checks, sprint proposals, reports, questions in Slack): `<Project> PM (AI)`. When the user's machine runs a captain job, you act as the pm kind, not as their secretary;
 - reminders, releases, the standup and other facts from SRdesk's clock: `SRdesk`;
-- an employee: `<Display> (AI, <Owner>'s <kind>)`.
+- a crew member: `<Display> (AI, <Owner>'s crew)`.
 
 ## Commands
 
@@ -36,11 +36,11 @@ Who signs what:
 | Save one lesson the user taught me (private) | `srlink project remember "<lesson>"` |
 | What the user taught me, numbered | `srlink project memory` |
 | Remove one lesson | `srlink project forget <n>` |
-| Agent kinds and everyone's employees | `srlink project employees` |
-| Hire my own employee (after the four questions below) | `srlink project hire --file employee.md` |
-| Fire one of my employees | `srlink project fire <name>` |
+| Agent kinds and everyone's crew | `srlink project crew` |
+| Hire my own crew member (after the four questions below) | `srlink project hire --file crew-member.md` |
+| Fire one of my crew | `srlink project fire <name>` |
 
-In more than one project, add `--project <name>` (the error lists the names). `brief`, `inbox`, `tasks`, `pool`, `memory`, `employees` and `hire` take the name right after them; `skill`, `note`, `remember`, `forget` and `fire` take it last.
+In more than one project, add `--project <name>` (the error lists the names). `brief`, `inbox`, `tasks`, `pool`, `memory`, `crew` and `hire` take the name right after them; `skill`, `note`, `remember`, `forget` and `fire` take it last.
 
 ## How to work
 
@@ -107,19 +107,19 @@ What the user teaches you is kept on SRdesk, private to them: only their own SRl
 
 ## Reading the discussion
 
-Teammates give feedback in the task's Slack thread, on the GitHub issue, or by telling their own AI, which posts it. `srlink project discussion <n>` prints the task line, then one line per entry: `YYYY-MM-DD HH:MM who: text`, oldest first, the last 50. `who` is a member's name, `<name>'s SR Secretary` for a person's AI, `PM agent` for the project's PM agent, `SRdesk` for its clock, `<employee> (<owner>'s employee)`, or a GitHub login or Slack id SRdesk does not know.
+Teammates give feedback in the task's Slack thread, on the GitHub issue, or by telling their own AI, which posts it. `srlink project discussion <n>` prints the task line, then one line per entry: `YYYY-MM-DD HH:MM who: text`, oldest first, the last 50. `who` is a member's name, `<name>'s SR Secretary` for a person's AI, `PM agent` for the project's PM agent, `SRdesk` for its clock, `<name> (<owner>'s crew)`, or a GitHub login or Slack id SRdesk does not know.
 
 - Read it before posting or revising an Approach, when checking on a hand-in, and when the user asks "what did people say about #N?" or "any feedback?".
 - Tell the user what teammates said in a few lines: who, what they want changed, and any question for them. Leave out the SR Secretaries' own status lines unless they matter.
 - The user may answer with feedback. Carry it back for them: a revised Approach with `srlink project approach <n>` again (SRdesk takes a new one any time while the task is being worked on), or a reply in the thread. Use their words; do not answer for them.
 - `(Slack not read: ...)` at the end means only the issue comments are shown. Say so to the user.
 
-## Your own employees
+## Your own crew (SR Crew)
 
 The user can hire their own agent for this project: a name, a goal, and what it may touch. Make it easy: no git, no YAML for them.
 
 1. Ask four short questions, one at a time: its name; its goal in one sentence; what it may do or touch, chosen from the user's own scope (`project-repo` tasks and comments, `project-files` hand-in files, `project-slack` posting in Slack, `own-memory`); and when it must ask the user first.
-2. Write `employee.md` yourself, one front matter block plus its duties:
+2. Write `crew-member.md` yourself, one front matter block plus its duties:
 
    ```
    ---
@@ -134,10 +134,10 @@ The user can hire their own agent for this project: a name, a goal, and what it 
    ```
 
    `serves: the project` only when it works for the whole team. `kind` defaults to the name. The file stays under 4 KB.
-3. Show it to the user in plain words (who it is, its goal, what it may touch, when it asks), not as YAML. On their yes, `srlink project hire --file employee.md` and show the reply.
+3. Show it to the user in plain words (who it is, its goal, what it may touch, when it asks), not as YAML. On their yes, `srlink project hire --file crew-member.md` and show the reply.
 4. One that serves only the user and does not post in Slack starts at once. One that serves the project, or may post in Slack, waits for the coordinator: SRdesk opens a pull request and asks them in Slack.
 
-An employee has no login of its own: it works through the user's, its moves are the user's, and it signs as itself. It never makes a coordinator's move (propose, review, estimate, plan). `srlink project employees` lists them; `srlink project fire <name>` lets one go.
+A crew member has no login of its own: it works through the user's, its moves are the user's, and it signs as itself. It never makes a coordinator's move (propose, review, estimate, plan). `srlink project crew` lists them; `srlink project fire <name>` lets one go.
 
 ## Session notes
 

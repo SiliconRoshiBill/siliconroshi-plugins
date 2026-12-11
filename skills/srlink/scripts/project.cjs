@@ -25,8 +25,8 @@
 //    srlink project remember "<lesson>" [p]   teach my SR Secretary one line (private)
 //    srlink project memory [p]            what I taught it, numbered
 //    srlink project forget <n> [p]        remove line n
-//    srlink project employees [p]         agent kinds and employees
-//    srlink project hire --file employee.md [p]   hire my own employee
+//    srlink project crew [p]              agent kinds and crew
+//    srlink project hire --file crew-member.md [p]   hire my own crew member
 //    srlink project fire <name> [p]       fire one (its owner or the coordinator)
 //
 //  --project p may be left out when the user is in one project.
@@ -40,11 +40,11 @@
 //             claim; suggested: the PM agent's points, until the coordinator confirms)
 //    Result { task: Task, comment, slack }
 //    Inbox  { me, decide[], review[], redo[], mine[] } of Task
-//    Brief  { project, me, goal, agents, mine, memory: { heading, lines }, pm, employees,
+//    Brief  { project, me, goal, agents, mine, memory: { heading, lines }, pm, crew,
 //             skills: [{ name, description, path }], milestones: [{ title, due, open, closed }] }
 //    Memory { lines: [{ n, text }] }   (Contract 13: only the caller's own, never shared)
 //    Discussion { task: Task, comments: [{ who, at, text }], slack }  (oldest first, last 50)
-//    Employees { kinds, defaults, employees: [{ name, display, kind, owner, serves, scope }], left_out }
+//    Crew { kinds, defaults, crew: [{ name, display, kind, owner, serves, scope }], left_out }
 // ============================================================
 'use strict';
 
@@ -58,7 +58,7 @@ const WAITING = [['decide', 'to decide'], ['review', 'to review'], ['redo', 'to 
 /* SRdesk refuses to take in a task of this many points with no Approach. */
 const APPROACH_FROM_POINTS = 3;
 const APPROACH_MAX = 3 * 1024;
-const EMPLOYEE_MAX = 4 * 1024;
+const CREW_FILE_MAX = 4 * 1024;
 
 const base = () => String(process.env.SRDESK_URL || 'https://desk.siliconroshi.ai').replace(/\/$/, '');
 const fail = (status, error) => new Error(`SRdesk > ${status} ${error || ''}`.trimEnd());
@@ -118,12 +118,12 @@ const memorySection = (m) => (m ? [`== ${m.heading} ==`, ...memoryLines(m.lines)
 /* Which agent kind the AI acts as (ROLES.md): agents/<kind>.md in this skill */
 const KIND_LINE = 'You act as this person\'s SR Secretary (kind sr-secretary, agents/sr-secretary.md in the SRlink skill). In a captain job you act as the project\'s PM agent (kind pm, agents/pm.md), following the PM agent card below.';
 
-const employeeLine = (e) => `  ${e.name}: ${e.display}, kind ${e.kind}, serves ${e.serves}, may touch ${e.scope.join(', ') || 'nothing'}`;
+const crewLine = (e) => `  ${e.name}: ${e.display}, kind ${e.kind}, serves ${e.serves}, may touch ${e.scope.join(', ') || 'nothing'}`;
 
-/* The PM agent's card and the person's own employees; an older SRdesk sends neither */
+/* The PM agent's card and the person's own crew; an older SRdesk sends neither */
 function agentsSection(b) {
   const pm = b.pm === undefined ? [] : ['== PM agent (agents/pm.md) ==', String(b.pm || '').trim() || 'none: the repo has no agents/pm.md', ''];
-  const mine = b.employees?.length ? ['== Your employees ==', ...b.employees.map(employeeLine), ''] : [];
+  const mine = b.crew?.length ? ['== Your crew ==', ...b.crew.map(crewLine), ''] : [];
   return [...pm, ...mine];
 }
 
@@ -184,22 +184,22 @@ async function forget(srlink, f) {
   return `SRdesk > forgot line ${r.removed}; ${r.lines} left.`;
 }
 
-/* Employees (ROLES.md): a person's own named agents with a goal */
-async function employees(srlink, f) {
-  const r = await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/employees`);
+/* Crew (ROLES.md): a person's own named agents with a goal */
+async function crew(srlink, f) {
+  const r = await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/crew`);
   const own = r.kinds.filter((k) => !r.defaults.includes(k));
   return [
     `SRdesk > agent kinds: ${r.defaults.join(', ')} (default)${own.length ? `, ${own.join(', ')}` : ''}`,
-    ...(r.employees.length ? ['employees:', ...r.employees.map((e) => `${employeeLine(e)}, works for ${e.owner}`)] : ['no employees yet (srlink project hire --file employee.md)']),
+    ...(r.crew.length ? ['crew:', ...r.crew.map((e) => `${crewLine(e)}, works for ${e.owner}`)] : ['no crew yet (srlink project hire --file crew-member.md)']),
     ...(r.left_out?.length ? ['left out (fix the file):', ...r.left_out.map((x) => `  ${x.path}: ${x.why}`)] : []),
   ].join('\n');
 }
 
 async function hire(srlink, f) {
-  if (f.file.length !== 1) throw new Error('SRdesk > srlink project hire --file employee.md (one file: the employee and its kind)');
+  if (f.file.length !== 1) throw new Error('SRdesk > srlink project hire --file crew-member.md (one file: the crew member and its kind)');
   const text = fs.readFileSync(f.file[0], 'utf8');
-  if (Buffer.byteLength(text) > EMPLOYEE_MAX) throw new Error(`SRdesk > the employee file is over ${EMPLOYEE_MAX} bytes; keep it short.`);
-  const r = await call(srlink, 'POST', `/api/projects/${await pick(srlink, f, f._[1])}/employees`, { text });
+  if (Buffer.byteLength(text) > CREW_FILE_MAX) throw new Error(`SRdesk > the crew member file is over ${CREW_FILE_MAX} bytes; keep it short.`);
+  const r = await call(srlink, 'POST', `/api/projects/${await pick(srlink, f, f._[1])}/crew`, { text });
   return r.committed
     ? `SRdesk > hired ${r.display} (${r.name}, kind ${r.kind}); it works for you now.\n  ${r.files.join('\n  ')}`
     : `SRdesk > ${r.display} waits for the coordinator's yes (it serves the project or posts in Slack).\n  ${r.pull}${r.slack ? `\n  Slack: ${r.slack}` : ''}`;
@@ -207,8 +207,8 @@ async function hire(srlink, f) {
 
 async function fire(srlink, f) {
   const name = f._[1];
-  if (!name) throw new Error('SRdesk > which employee? srlink project fire <name> (srlink project employees lists them)');
-  const r = await call(srlink, 'DELETE', `/api/projects/${await pick(srlink, f, f._[2])}/employees/${encodeURIComponent(name)}`);
+  if (!name) throw new Error('SRdesk > which crew member? srlink project fire <name> (srlink project crew lists them)');
+  const r = await call(srlink, 'DELETE', `/api/projects/${await pick(srlink, f, f._[2])}/crew/${encodeURIComponent(name)}`);
   return `SRdesk > fired ${r.fired}${r.kind_removed ? `; kind ${r.kind_removed} removed` : ''}.`;
 }
 
@@ -327,7 +327,7 @@ async function run(srlink, args) {
   if (cmd === 'remember') return remember(srlink, f);
   if (cmd === 'memory') return memory(srlink, f);
   if (cmd === 'forget') return forget(srlink, f);
-  if (cmd === 'employees') return employees(srlink, f);
+  if (cmd === 'crew') return crew(srlink, f);
   if (cmd === 'hire') return hire(srlink, f);
   if (cmd === 'fire') return fire(srlink, f);
   if (cmd === 'inbox') return inboxText(await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/inbox`));
