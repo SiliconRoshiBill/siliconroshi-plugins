@@ -10,10 +10,11 @@ names a kind in an instance card (`agents/<name>.md`, `kind: <kind>`).
 | `sr-secretary` | get its person's project work done well and cheaply, speaking for them | one person in one project | [sr-secretary.md](sr-secretary.md) |
 | `pm` | keep the project moving with suggestions the coordinator confirms | the project | [pm.md](pm.md) |
 | `support` | answer a site's visitors from its public pages and move them to the next step | a website's visitors | SRdesk website widget (llm-sim), not in projects |
-| `keeper` | keep records and rules exact: save Slack, release stale claims, remind, close milestones, write the standup | the desk | the SRdesk project Worker's crons (llm-sim `project/src/daily.js`, `standup.js`, `slack-save.js`); no model |
 
 `sr-secretary` and `pm` are the default kinds; a project file with the same
 name changes nothing. Anyone on a team can add their own kind and hire an
 employee of it: `srlink project hire` (see `references/project.md`, "Your
 own employees"). Those kinds live in the project repo at
 `agents/kinds/<kind>.md`.
+
+SRdesk itself is not an agent: the desk keeps the records and the rules (save Slack nightly, return stale claims to the pool, remind, close milestones, write the standup) with no model, and signs `SRdesk`. Code: llm-sim `project/src/daily.js`, `standup.js`, `slack-save.js`.
