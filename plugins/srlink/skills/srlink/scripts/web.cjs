@@ -12,8 +12,8 @@
 //  Lines where the privacy sentinel found something (recorded when
 //  sent, or found now by its rules) carry a red mark and a filter.
 //
-//  Self-contained (Node built-ins, web-page.cjs and the two sentinel
-//  files only): `install` copies them to ~/.srlink/web/, so plugin
+//  Self-contained (Node built-ins, web-page.cjs and the sentinel's
+//  two files and pack only): `install` copies them to ~/.srlink/web/, so plugin
 //  upgrades that move the plugin folder never break the running page.
 // ============================================================
 
@@ -57,27 +57,29 @@ function readDay(day) {
   const key = `${st.mtimeMs}:${st.size}`;
   const hit = cache.get(file);
   if (hit && hit.key === key) return hit.entries;
-  const allow = sentinel.allow();
+  const c = sentinel.ctx();
   const entries = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => {
     try { return JSON.parse(l); } catch { return { error: 'unreadable line', raw: l.slice(0, 500) }; }
-  }).map((e) => { const hits = e.raw ? [] : sentinel.lineHits(e, allow); return hits.length ? { ...e, sentinel: hits } : e; });
+  }).map((e) => { const hits = e.raw ? [] : sentinel.lineHits(e, c); return hits.length ? { ...e, sentinel: hits } : e; });
   cache.set(file, { key, entries });
   return entries;
 }
 
 const failed = (e) => Boolean(e.error) || Number(e.status) >= 400;
+/* Sentinel hits the user is shown (shadow hits stay in the detail only). */
+const shown = (e) => (e.sentinel || []).filter((h) => h.mode !== 'shadow');
 const routeOf = (url) => { try { return new URL(url).pathname; } catch { return url || ''; } };
 
 /* One table row: everything but the bodies. */
 function row(day, e, n) {
   return { day, n, local: e.local || e.ts || '', via: e.via || '', agent: e.agent || '', method: e.method || '',
     path: routeOf(e.url), status: e.status ?? null, ms: e.ms ?? null, rid: e.rid || '', error: e.error || '',
-    sentinel: [...new Set((e.sentinel || []).map((h) => h.rule))] };
+    sentinel: [...new Set(shown(e).map((h) => h.rule))] };
 }
 
 function matches(e, f) {
   if (f.errors && !failed(e)) return false;
-  if (f.sentinel && !e.sentinel) return false;
+  if (f.sentinel && !shown(e).length) return false;
   if (f.via && e.via !== f.via) return false;
   if (f.agent && (e.agent || '') !== f.agent) return false;
   return !f.q || JSON.stringify(e).toLowerCase().includes(f.q);
@@ -115,7 +117,7 @@ function rows(day, params) {
 function facets() {
   const via = new Set(), agent = new Set();
   let marked = 0;
-  for (const d of dayFiles().keys()) for (const e of readDay(d)) { via.add(e.via || ''); agent.add(e.agent || ''); marked += e.sentinel ? 1 : 0; }
+  for (const d of dayFiles().keys()) for (const e of readDay(d)) { via.add(e.via || ''); agent.add(e.agent || ''); marked += shown(e).length ? 1 : 0; }
   const clean = (s) => [...s].filter(Boolean).sort();
   return { via: clean(via), agent: clean(agent), sentinel: marked, home: HOME() };
 }
@@ -186,11 +188,11 @@ function openBrowser(url) {
   try { spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true }).unref(); } catch { /* the URL is printed anyway */ }
 }
 
-/* The copy launchd runs: four files that need nothing else. */
+/* The copy launchd runs: five files that need nothing else. */
 const COPY = () => path.join(HOME(), 'web');
 function copySelf() {
   fs.mkdirSync(COPY(), { recursive: true, mode: 0o700 });
-  for (const f of ['web.cjs', 'web-page.cjs', 'sentinel.cjs', 'sentinel-srlink.cjs']) fs.copyFileSync(path.join(__dirname, f), path.join(COPY(), f));
+  for (const f of ['web.cjs', 'web-page.cjs', 'sentinel.cjs', 'sentinel-srlink.cjs', 'sentinel-rules.json']) fs.copyFileSync(path.join(__dirname, f), path.join(COPY(), f));
   return path.join(COPY(), 'web.cjs');
 }
 

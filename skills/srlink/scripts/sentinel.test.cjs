@@ -1,10 +1,11 @@
 // ============================================================
-//  sentinel.cjs -- each rule fires on a real-looking value and stays
-//  quiet on public numbers, role mailboxes and look-alikes; hits name
-//  the field and never hold the full value.
+//  sentinel.cjs -- every pack rule's own samples, a cross corpus of
+//  look-alikes that must stay quiet, and the engine's behavior:
+//  likelihood, entropy, allow list, known values, user overrides,
+//  deciding, stats, masking, redaction and reading a log back.
 //
-//  Secret-looking fixtures are built at run time ('sk' + '-' ...) so
-//  this file itself never looks like it holds a key.
+//  Secret-looking fixtures are built at run time (expandSample, or
+//  'sk' + '-' ...) so no file here looks like it holds a key.
 // ============================================================
 'use strict';
 
@@ -15,44 +16,31 @@ const os = require('os');
 const path = require('path');
 const sentinel = require('./sentinel.cjs');
 
-const rules = (text, ctx) => sentinel.check(text, ctx).map((h) => `${h.level}:${h.rule}`);
-const A = 'abcdefghijklmnopqrstuvwxyz0123456789';
+const PACK = JSON.parse(fs.readFileSync(path.join(__dirname, 'sentinel-rules.json'), 'utf8'));
+const ids = (text, ctx) => sentinel.check(text, ctx).map((h) => h.rule);
 
-const POSITIVE = [
-  ['block:private-key', ['-----BEGIN ', 'RSA PRIVATE KEY-----\nMIIEow...'].join('')],
-  ['block:srlink-token', `my token ${'srl'}_${A.slice(0, 24)}`],
-  ['block:api-key', `key ${'sk'}-${'proj'}-${A}`],
-  ['block:github-token', `${'gh'}p_${A}AB`],
-  ['block:slack-token', `${'xo'}xb-1234567890-abcdef`],
-  ['block:aws-key', `${'AK'}IA${'ABCDEFGHIJ234567'}`],
-  ['block:stripe-key', `${'sk'}_live_${A.slice(0, 24)}`],
-  ['block:cloudflare-token', `CLOUDFLARE_API_TOKEN=${'a'.repeat(20)}${'B'.repeat(20)}`],
-  ['block:jwt', `${'ey'}JhbGciOiJIUzI1NiJ9.${'ey'}JzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U`],
-  ['block:password', 'my password is hunter22'],
-  ['block:password', 'wifi password: correcthorse'],
-  ['block:password', '我的密码是abc12345'],
-  ['block:ssn', 'SSN 123-45-6789 on file'],
-  ['block:ssn', 'social security number: 123456789'],
-  ['block:card', 'card 4111 1111 1111 1111 exp 12/29'],
-  ['block:bank-account', 'routing number 021000021, account number 123456789012'],
-  ['block:bank-account', 'Account #: 99887766 and routing 021000021'],
-  ['warn:phone', 'text me at (415) 555-0123.'],
-  ['warn:phone', '电话 13812345678'],
-  ['warn:email', 'write to lucy.chen@gmail.com'],
-  ['warn:address', 'she lives at 1234 Oak Tree Lane'],
-  ['warn:address', '住在长安街123号'],
-  ['warn:birth-date', 'DOB: 03/14/1990'],
-  ['warn:birth-date', 'born on March 14, 1990'],
-  ['warn:id-number', 'passport number X12345678'],
-  ['warn:id-number', 'his A-number is A123456789'],
-  ['warn:id-number', '11010519491231002X'],
-  ['warn:victim-story', 'Maria Lopez was assaulted near the station'],
-  ['warn:victim-story', '王芳被家暴三年'],
-];
+test('pack: a name, a version, unique ids, every mode and likelihood known', () => {
+  assert.equal(sentinel.loadPack().name, `srsentinel-default@${PACK.version}`);
+  assert.match(PACK.version, /^\d+\.\d+\.\d+$/);
+  assert.equal(new Set(PACK.rules.map((r) => r.id)).size, PACK.rules.length);
+  for (const r of PACK.rules) {
+    assert.ok(['shadow', 'warn', 'block'].includes(r.mode), r.id);
+    assert.ok(sentinel.LIKELIHOOD.includes(r.likelihood), r.id);
+    assert.ok(!r.validator || sentinel.VALIDATORS[r.validator], `${r.id}: unknown validator ${r.validator}`);
+    assert.ok(r.samples?.positive?.length && r.samples?.negative?.length, `${r.id}: needs positive and negative samples`);
+  }
+});
 
-for (const [want, text] of POSITIVE) {
-  test(`fires: ${want} on ${JSON.stringify(text.slice(0, 40))}`, () => {
-    assert.ok(rules(text).includes(want), `got ${rules(text)}`);
+test('pack: the obvious ones block, the rest start in shadow', () => {
+  const block = PACK.rules.filter((r) => r.mode === 'block').map((r) => r.id);
+  for (const id of ['private-key', 'srlink-token', 'api-key', 'github-token', 'jwt', 'password', 'ssn', 'card']) assert.ok(block.includes(id), id);
+  for (const id of ['phone-us', 'email', 'address-us', 'birth-date', 'victim-story']) assert.equal(PACK.rules.find((r) => r.id === id).mode, 'shadow', id);
+});
+
+for (const rule of PACK.rules) {
+  test(`samples: ${rule.id}`, () => {
+    for (const s of rule.samples.positive) assert.ok(ids(sentinel.expandSample(s)).includes(rule.id), `missed ${JSON.stringify(s)}`);
+    for (const s of rule.samples.negative) assert.ok(!ids(sentinel.expandSample(s)).includes(rule.id), `fired on ${JSON.stringify(s)}`);
   });
 }
 
@@ -68,71 +56,120 @@ const QUIET = [
   ['post ids in URLs', 'https://www.linkedin.com/feed/update/urn:li:activity:7271234567890123456 https://x.com/a/status/1866123456789012345'],
   ['epoch numbers', 'ts 1733856000 and 1733856000000'],
   ['password prose', 'A password is required. Forgot password? Your password is too short.'],
-  ['password placeholder', 'password: ******** and password=${DB_PASSWORD}'],
+  ['password placeholders', 'password: ******** and password=${DB_PASSWORD}'],
+  ['low-entropy fake keys', `${'sk'}-${'x'.repeat(30)} and ${'gh'}p_${'a'.repeat(36)}`],
   ['an organization name next to a victim word', 'Reach Home Safe helps victims get home'],
   ['plain prose', 'Lucy writes the flyers for the Monday standup.'],
+  ['a Stripe test card', 'use the test card 4242 4242 4242 4242 in test mode'],
 ];
 
 for (const [label, text] of QUIET) {
-  test(`quiet: ${label}`, () => {
-    assert.deepEqual(rules(text), []);
-  });
+  test(`quiet: ${label}`, () => assert.deepEqual(ids(text), []));
 }
+
+test('context: "example" next to a value lowers it below the threshold', () => {
+  assert.deepEqual(ids('her SSN 123-45-6789'), ['ssn']);
+  assert.deepEqual(ids('an example SSN: 123-45-6789'), []);
+});
+
+test('hits: name the field path and the pack; never the full value', () => {
+  const secret = `${'sk'}-${'proj'}-${sentinel.expandSample('{alnum*40}')}`;
+  const body = { title: 'ok', files: [{ name: 'a.md', text: 'fine' }, { name: 'b.md', text: `key ${secret}` }], tags: ['x', 'SSN 123-45-6789'] };
+  const hits = sentinel.check(body);
+  assert.deepEqual(hits.map((h) => [h.rule, h.mode, h.field]), [['api-key', 'block', 'files[1].text'], ['ssn', 'block', 'tags[1]']]);
+  assert.equal(hits[0].pack, sentinel.loadPack().name);
+  assert.equal(hits[0].masked, `sk…${secret.slice(-2)}`);
+  assert.doesNotMatch(JSON.stringify(hits), new RegExp(secret.slice(4, 30)));
+  assert.deepEqual(sentinel.check('SSN 123-45-6789', { field: 'url' }).map((h) => h.field), ['url']);
+  assert.deepEqual(sentinel.check(undefined), []);
+});
+
+test('keyed hash: on the hit when a key is given, stable, and different per key', () => {
+  const [a] = sentinel.check('SSN 123-45-6789', { key: 'k1' });
+  const [b] = sentinel.check('ssn 123-45-6789!', { key: 'k1' });
+  const [c] = sentinel.check('SSN 123-45-6789', { key: 'k2' });
+  assert.match(a.hash, /^[0-9a-f]{16}$/);
+  assert.equal(a.hash, b.hash);
+  assert.notEqual(a.hash, c.hash);
+});
 
 test('allow list: listed values and the extra (own) email are never flagged', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sentinel-allow-'));
   const file = path.join(dir, 'sentinel.json');
   fs.writeFileSync(file, JSON.stringify({ allow: ['415-555-0123', '1234 Oak Tree Lane'] }));
-  const allow = sentinel.allowList(file, ['Bill@Example-Org.com']);
-  const text = 'call +1 (415) 555-0123 at 1234 Oak Tree Lane or bill@example-org.com; not (415) 555-0199';
-  assert.deepEqual(sentinel.check(text, { allow }).map((h) => h.masked), ['(4…99']);
+  const pack = sentinel.loadPack(undefined, { rules: ['phone-us', 'email', 'address-us'].map((id) => ({ id, mode: 'warn' })) });
+  const allow = sentinel.allowList(file, ['Bill@Acme-Mail.com']);
+  const text = 'call +1 (415) 555-0123 at 1234 Oak Tree Lane or bill@acme-mail.com; not (415) 555-0199';
+  assert.deepEqual(sentinel.check(text, { pack, allow }).map((h) => h.masked), ['(4…99']);
   assert.equal(sentinel.allowList(path.join(dir, 'missing.json')).size, 0);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('check: walks a JSON body and names the field path', () => {
-  const body = { title: 'ok', files: [{ name: 'a.md', text: 'fine' }, { name: 'b.md', text: 'SSN 123-45-6789' }], tags: ['x', 'call 415-555-0123'] };
-  assert.deepEqual(sentinel.check(body).map((h) => [h.rule, h.field]), [['ssn', 'files[1].text'], ['phone', 'tags[1]']]);
-  assert.deepEqual(sentinel.check('SSN 123-45-6789', { field: 'url' }).map((h) => h.field), ['url']);
-  assert.deepEqual(sentinel.check('SSN 123-45-6789').map((h) => h.field), ['body']);
-  assert.deepEqual(sentinel.check(undefined), []);
+test('known values: a token, a number and a phrase are found by keyed hash only', () => {
+  const key = 'local-key';
+  const secret = sentinel.expandSample('{alnum*20}');
+  const known = [sentinel.knownEntry(secret, key, 'DB_PASSWORD'), sentinel.knownEntry('+1 415 555 0142', key, 'phone'), sentinel.knownEntry('1234 Oak Tree Lane', key, 'home')];
+  assert.doesNotMatch(JSON.stringify(known), new RegExp(`${secret}|555|Oak`, 'i'));
+  const hits = sentinel.check({ a: `url postgres://u:${secret}@db`, b: 'call (415) 555-0142', c: 'meet at 1234 oak tree lane.' }, { key, known })
+    .filter((h) => h.rule === 'known-value');
+  assert.deepEqual(hits.map((h) => [h.mode, h.field, h.label]), [['block', 'a', 'DB_PASSWORD'], ['block', 'b', 'phone'], ['block', 'c', 'home']]);
+  assert.deepEqual(sentinel.check('call (415) 555-0142', { key: 'other-key', known }).filter((h) => h.rule === 'known-value'), []);
 });
 
-test('mask: a hit never holds the full value', () => {
-  const secret = `${'sk'}-${'proj'}-${A}`;
-  const [hit] = sentinel.check({ k: secret });
-  assert.equal(hit.masked, 'sk…89');
-  assert.doesNotMatch(JSON.stringify(hit), new RegExp(A.slice(4, 20)));
-  assert.equal(sentinel.mask('hunter22'), 'h…2');
-  assert.equal(sentinel.mask('abc'), 'a…');
+test('user rules: change a mode by id, disable by id, add a new rule', () => {
+  const pack = sentinel.loadPack(undefined, {
+    disable: ['ssn'],
+    rules: [{ id: 'phone-us', mode: 'block' }, { id: 'case-number', mode: 'warn', likelihood: 'likely', regex: 'CASE-\\d{6}' }],
+  });
+  const hits = sentinel.check('SSN 123-45-6789, call (415) 555-0123, CASE-123456', { pack });
+  assert.deepEqual(hits.map((h) => `${h.mode}:${h.rule}`), ['block:phone-us', 'warn:case-number']);
 });
 
-test('scrub: every finding masked in a copy; the rest and allowed values kept', () => {
-  const allow = new Set();
-  const out = sentinel.scrub({ title: 'my password is hunter22', n: 7, list: ['call 415-555-0123 or info@shelter.org'] }, allow);
-  assert.deepEqual(out, { title: 'my password is h…2', n: 7, list: ['call 41…23 or info@shelter.org'] });
+test('decide: shadow, warn, block; a permitted rule is sent anyway; a baselined value is not asked again', () => {
+  const pack = sentinel.loadPack(undefined, { rules: [{ id: 'email', mode: 'warn' }] });
+  const hits = sentinel.check('password: hunter22, write lucy.chen@gmail.com, call (415) 555-0123', { pack, key: 'k' });
+  const actions = (opts) => Object.fromEntries(sentinel.decide(hits, opts).map((h) => [h.rule, h.action]));
+  assert.deepEqual(actions(), { password: 'blocked', 'phone-us': 'shadowed', email: 'warned' });
+  assert.equal(actions({ permitted: new Set(['password']) }).password, 'sent anyway');
+  const pw = sentinel.decide(hits, { dest: 'desk.example', key: 'k' }).find((h) => h.rule === 'password');
+  const baseline = new Set([pw.fp]);
+  assert.equal(actions({ baseline, dest: 'desk.example', key: 'k' }).password, 'baselined');
+  assert.equal(actions({ baseline, dest: 'other.example', key: 'k' }).password, 'blocked');
 });
 
-test('decide: warn is sent, block is blocked unless permitted', () => {
-  const hits = sentinel.check('password: hunter22, call 415-555-0123');
-  assert.deepEqual(sentinel.decide(hits).map((h) => h.action), ['blocked', 'warned']);
-  assert.deepEqual(sentinel.decide(hits, new Set(['password'])).map((h) => h.action), ['sent anyway', 'warned']);
+test('stats: hits per action, false positives lower precision, a noisy block rule drops', () => {
+  const r = (rule, action, why) => ({ rule, mode: 'block', action, ...(why ? { why } : {}) });
+  const s = sentinel.stats([...Array(3).fill(r('card', 'sent anyway', 'false-positive')), r('card', 'blocked'), r('card', 'blocked'), r('ssn', 'blocked')]);
+  assert.deepEqual([s.card.hits, s.card.blocked, s.card['sent anyway'], s.card['false-positive'], s.card.precision, s.card.demote], [5, 2, 3, 3, 0.4, true]);
+  assert.deepEqual([s.ssn.precision, s.ssn.demote], [1, false]);
 });
 
-test('scanJsonl: finds what went out in old lines; skips blocked lines and clean ones', () => {
+test('redact: every finding masked in a copy; the rest kept', () => {
+  const out = sentinel.redact({ title: 'my password is hunter22', n: 7, list: ['SSN 123-45-6789 or info@shelter.org'] });
+  assert.deepEqual(out, { title: 'my password is h…2', n: 7, list: ['SSN 12…89 or info@shelter.org'] });
+});
+
+test('flatten: every string with its path', () => {
+  assert.deepEqual(sentinel.flatten({ a: 'x', b: [{ c: 'y' }, 3], d: null }), [{ path: 'a', value: 'x' }, { path: 'b[0].c', value: 'y' }]);
+});
+
+test('scanJsonl: finds what went out in old lines; skips blocked, shadow-only and clean lines', () => {
   const lines = [
-    { url: 'https://x/api/srlink/posts', sent: { title: 'call 415-555-0123' } },
+    { url: 'https://x/api/srlink/posts', sent: { title: 'SSN 123-45-6789' } },
     { url: 'https://x/api/srlink/feed' },
-    { url: 'https://x/api/srlink/posts', sent: { title: 'p…' }, sentinel: [{ rule: 'password', level: 'block', field: 'title', masked: 'h…2', action: 'blocked' }] },
+    { url: 'https://x/api/srlink/posts', sent: { title: 'p…' }, sentinel: [{ rule: 'password', mode: 'block', field: 'title', masked: 'h…2', action: 'blocked' }] },
     'not json',
-    { url: 'https://x/api/srlink/posts?ssn=123-45-6789' },
+    { url: 'https://x/api/srlink/posts', sent: { title: 'call (415) 555-0123' } },
+    { url: `https://x/api/srlink/posts?key=${'sk'}-proj-${sentinel.expandSample('{alnum*30}')}` },
   ].map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n');
-  assert.deepEqual(sentinel.scanJsonl(lines).map((r) => [r.n, r.hits.map((h) => `${h.rule}@${h.field}`).join()]), [[0, 'phone@title'], [4, 'ssn@url']]);
+  assert.deepEqual(sentinel.scanJsonl(lines).map((r) => [r.n, r.hits.map((h) => `${h.rule}@${h.field}`).join()]), [[0, 'ssn@title'], [5, 'api-key@url']]);
 });
 
-test('isText: UTF-8 text yes, bytes with NUL no', () => {
+test('isText and entropy', () => {
   assert.equal(sentinel.isText(Buffer.from('中文 text')), true);
   assert.equal(sentinel.isText(Buffer.from([0x89, 0x50, 0x00])), false);
+  assert.equal(sentinel.entropy('aaaa'), 0);
+  assert.ok(sentinel.entropy(sentinel.expandSample('{alnum*32}')) > 4);
 });
 
 test('a 1 MB text without breaks is read in linear time (no rule backtracks)', () => {

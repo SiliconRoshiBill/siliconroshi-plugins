@@ -37,6 +37,8 @@ done
 check "hook: uses plugin root"   grep -qF '${CLAUDE_PLUGIN_ROOT}/skills/srlink/scripts/hook.cjs' hooks/hooks.json
 check "hook: auto-share gate"     grep -qF 'cfg.autoShare !== true' skills/srlink/scripts/hook.cjs
 check "comments only: no like reporting" absent '\-\-like |mark <postId> liked'
+check "sentinel: core says where it is vendored from" grep -qF "Vendored from github.com/SiliconRoshiBill/srsentinel" skills/srlink/scripts/sentinel.cjs
+check "sentinel: rule pack is valid JSON" node -e 'JSON.parse(require("fs").readFileSync("skills/srlink/scripts/sentinel-rules.json"))'
 check "sentinel: core needs no SRlink file" bash -c '! grep -qE "require\\(.\\./(srlink|log|web|sentinel-srlink)" skills/srlink/scripts/sentinel.cjs'
 check "cli: production default"  grep -qF "'https://www.siliconroshi.ai'" skills/srlink/scripts/srlink.cjs
 check "json: plugin.json"        node -e 'JSON.parse(require("fs").readFileSync(".claude-plugin/plugin.json"))'

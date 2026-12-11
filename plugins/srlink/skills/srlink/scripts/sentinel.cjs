@@ -1,37 +1,52 @@
 // ============================================================
 //  sentinel.cjs -- a privacy sentinel: finds private information
-//  (keys, passwords, ID and card numbers, phones, emails, addresses,
-//  dates of birth, a victim's story next to a name) in text or a
-//  JSON body before it leaves the computer. No model, no network,
-//  no dependencies: a table of rules.
+//  (keys, tokens, passwords, ID and card numbers, phones, emails,
+//  addresses, dates of birth, a victim's story next to a name, and
+//  the user's own known values) in text or a JSON body before it
+//  leaves the computer. No model, no network, no dependencies.
 //
 //  Vendored from github.com/SiliconRoshiBill/srsentinel; edit there, then sync.
 //
-//    check(value, { field, allow })   -> Hit[]   (walks JSON, reports the field path)
-//    scrub(value, allow)              -> copy with every finding masked
-//    decide(hits, permitted)          -> Hit[] with action
-//    allowList(file, extra)           -> Set     ({ "allow": [...] } file + extra values)
-//    lineHits(entry, allow)           -> Hit[] of one logged request { url, sent, sentinel? }
-//    scanJsonl(text, allow)           -> [{ n, entry, hits }] lines whose request went out with hits
-//    mask(value), isText(buffer)
+//  The rules are data: sentinel-rules.json (a pack with a version),
+//  extended or disabled by id with a user file. Per string:
+//    keywords (prefilter) -> regex -> validator -> entropy ->
+//    context words move the likelihood -> reported when it reaches
+//    the rule's threshold -> allow list.
+//  Known values (the user's own secrets and identity) are matched by
+//  keyed hash; the raw values are never stored.
 //
-//  Levels: block (the caller should not send) and warn (send, tell
-//  the user). Never flagged: values in the allow list, public hotlines
-//  (911, 988, toll-free 1-800/888/877/866/855/844/833), role mailboxes
-//  of organizations (info@, help@, contact@ ...), example.com.
+//    loadPack(file?, user?)        -> Pack   { name: 'pack@version', rules }
+//    check(value, ctx)             -> Hit[]  ctx { pack, allow, key, known, field }
+//    flatten(value)                -> [{ path, value }] every string in a JSON value
+//    redact(value, ctx)            -> copy with every finding masked
+//    decide(hits, opts)            -> Hit[] with action (+ fp)  opts { permitted, baseline, dest, key }
+//    stats(records)                -> { [rule]: counts, precision, demote }
+//    allowList(file, extra)        -> Set   ({ "allow": [...] } file + extra values)
+//    knownEntry(value, key, label) -> one known value as { hash, kind, n, label }
+//    keyedHash(value, key), fingerprint(hit, dest, key), normalize(value)
+//    lineHits(entry, ctx), scanJsonl(text, ctx)   read back a JSONL request log
+//    mask(value), isText(buffer), entropy(text), expandSample(text)
 //
 //  Shapes:
-//    Rule  { id, level: 'block'|'warn', re (global), keep?(m), value?(m) }
-//    Hit   { rule, level, field, masked, action? }
-//          action: 'blocked' | 'warned' | 'sent anyway'
-//  A Hit never holds the full value: `masked` is "ab…yz".
+//    Rule  { id, mode: shadow|warn|block, likelihood, threshold?, keywords?,
+//            regex, flags?, group?, validator?, validator_group?, entropy?,
+//            context?: [{ words, window, adjust }], tags?, samples? }
+//    Hit   { rule, mode, likelihood, field, masked, pack, hash?, label?,
+//            action?: shadowed|warned|blocked|sent anyway|baselined, fp? }
+//  A Hit never holds the full value: `masked` is "ab…yz", `hash` is keyed.
 // ============================================================
 'use strict';
 
 const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const LIKELIHOOD = ['very_unlikely', 'unlikely', 'possible', 'likely', 'very_likely'];
+const level = (name, fallback) => (LIKELIHOOD.includes(name) ? LIKELIHOOD.indexOf(name) : fallback);
 
 /* ------------------------------------------------------------
- *  Checks the rules lean on.
+ *  Validators: a pack names one; it gets the value (or the
+ *  validator_group) and the whole match.
  * ------------------------------------------------------------ */
 const digits = (s) => String(s).replace(/\D/g, '');
 
@@ -47,110 +62,93 @@ function luhn(d) {
 
 /* Visa, Mastercard, Amex, Diners, JCB, Discover. */
 const CARD_PREFIX = /^(?:4|5[1-5]|2[2-7]|3[47]|3[068]|35|6(?:011|5|4[4-9]))/;
-const isCard = (s) => { const d = digits(s); return d.length >= 13 && d.length <= 19 && CARD_PREFIX.test(d) && luhn(d); };
-
-/* ABA routing number checksum. */
-function isRouting(s) {
-  const d = digits(s);
-  if (d.length !== 9) return false;
-  const sum = [...d].reduce((acc, c, i) => acc + Number(c) * [3, 7, 1][i % 3], 0);
-  return sum > 0 && sum % 10 === 0;
-}
-
-/* China resident ID checksum (ISO 7064 MOD 11-2). */
-function isChinaId(s) {
-  const w = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
-  const sum = w.reduce((acc, k, i) => acc + k * Number(s[i]), 0);
-  return '10X98765432'[sum % 11] === s[17].toUpperCase();
-}
-
-/* A US number that is not toll-free and has real area/exchange codes. */
 const TOLL_FREE = new Set(['800', '888', '877', '866', '855', '844', '833']);
-function isPrivatePhone(m) {
-  const d = digits(m[0]).slice(-10);
-  return /^[2-9]\d\d[2-9]/.test(d) && !TOLL_FREE.has(d.slice(0, 3));
-}
-
 const ROLE_MAILBOX = new Set(['info', 'help', 'contact', 'support', 'hello', 'press', 'media', 'admin', 'office', 'team', 'jobs', 'careers', 'hr', 'sales',
   'noreply', 'no-reply', 'donate', 'volunteer', 'feedback', 'webmaster', 'privacy', 'legal', 'billing', 'inquiries', 'enquiries', 'newsletter', 'git']);
-const FILE_TLD = /\.(?:png|jpe?g|gif|svg|webp|pdf|mp4|mov)$/i;
-function isPrivateEmail(m) {
-  const [local, domain] = m[0].toLowerCase().split('@');
-  return !ROLE_MAILBOX.has(local) && !FILE_TLD.test(domain) && !/(?:^|\.)example\.(?:com|org|net)$/.test(domain);
-}
-
 /* Capitalized words that open a title or an organization, not a person. */
 const NOT_A_NAME = new Set(['The', 'This', 'That', 'These', 'Our', 'We', 'My', 'Your', 'His', 'Her', 'Their', 'A', 'An', 'In', 'On', 'At', 'For', 'And', 'But', 'If', 'When',
   'Help', 'Reach', 'Home', 'Safe', 'Police', 'Department', 'County', 'City', 'State', 'New', 'Los', 'San', 'United', 'Domestic', 'Sexual', 'National', 'Victim', 'Victims']);
-const isPersonName = (name) => !name.split(' ').some((w) => NOT_A_NAME.has(w));
+const PLACEHOLDER = /^(?:\*+|•+|x{4,}|\[redacted\]|<[^>]*>|\$\{[^}]*\}|\.{3,})$/i;
 
-const placeholder = (v) => /^(?:\*+|•+|x{4,}|\[redacted\]|<[^>]*>|\$\{[^}]*\}|\.{3,})$/i.test(v);
-
-/* ------------------------------------------------------------
- *  The rule table. One row per pattern; rows may share an id
- *  (the id is what --sentinel-ok names).
- * ------------------------------------------------------------ */
-const NUM_LABEL = '(?:\\s*(?:number|no\\.?|#))?\\s*[:#]?\\s*';
-const capFirst = (w) => `[${w[0].toUpperCase()}${w[0]}]${w.slice(1)}`;
-const VICTIM_EN = ['victims?', 'assaulted', 'abused', 'raped', 'trafficked', 'stalked', 'beaten', 'kidnapped', 'abducted', 'molested', 'harassed', 'domestic violence', 'sexual assault', 'overdosed'].map(capFirst).join('|');
-const NAME_EN = '[A-Z][a-z]+(?: [A-Z][a-z]+){1,2}';
-const VICTIM_ZH = '受害|被打|被殴打|家暴|家庭暴力|性侵|强奸|被拐|拐卖|失踪|被跟踪|骚扰|自杀|轻生';
-const SURNAME = '王李张刘陈杨黄赵吴周徐孙马朱胡郭林罗郑梁谢宋唐韩冯邓曹彭曾肖董袁潘蒋蔡杜叶程苏魏吕沈姚卢姜崔钟谭陆汪廖贾夏邹孟熊秦邱薛闫雷侯龙陶黎贺顾毛郝龚邵钱严覃戴孔汤';
-const NAME_ZH = `[${SURNAME}][\\u4e00-\\u9fa5]{1,2}`;
-
-const RULES = [
-  { id: 'private-key', level: 'block', re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/g },
-  { id: 'srlink-token', level: 'block', re: /\bsrl_[A-Za-z0-9_-]{16,}/g },
-  { id: 'api-key', level: 'block', re: /\bsk-(?:proj-|ant-[a-z0-9]+-)?[A-Za-z0-9_-]{20,}/g },
-  { id: 'github-token', level: 'block', re: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})/g },
-  { id: 'slack-token', level: 'block', re: /\bxox[bpas]-[A-Za-z0-9-]{10,}/g },
-  { id: 'aws-key', level: 'block', re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
-  { id: 'stripe-key', level: 'block', re: /\b(?:sk|rk)_live_[A-Za-z0-9]{20,}/g },
-  { id: 'cloudflare-token', level: 'block', re: /\b(?:cloudflare|cf)[\w-]{0,12}(?:token|key)\s*[:=]\s*["']?([A-Za-z0-9_-]{37,40})\b/gi },
-  { id: 'jwt', level: 'block', re: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
+const VALIDATORS = {
+  luhn: (v) => { const d = digits(v); return d.length >= 13 && d.length <= 19 && CARD_PREFIX.test(d) && luhn(d); },
+  aba: (v) => {
+    const d = digits(v);
+    const sum = [...d].reduce((acc, c, i) => acc + Number(c) * [3, 7, 1][i % 3], 0);
+    return d.length === 9 && sum > 0 && sum % 10 === 0;
+  },
+  iban: (v) => {
+    const s = String(v).replace(/\s/g, '').toUpperCase();
+    const n = (s.slice(4) + s.slice(0, 4)).replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55));
+    return s.length >= 15 && s.length <= 34 && BigInt(n) % 97n === 1n;
+  },
+  cn_id: (v) => {
+    const w = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
+    return '10X98765432'[w.reduce((acc, k, i) => acc + k * Number(v[i]), 0) % 11] === v[17].toUpperCase();
+  },
+  jwt: (v) => { try { return Boolean(JSON.parse(Buffer.from(v.split('.')[0], 'base64url').toString()).alg); } catch { return false; } },
+  phone_us: (v) => { const d = digits(v).slice(-10); return /^[2-9]\d\d[2-9]/.test(d) && !TOLL_FREE.has(d.slice(0, 3)); },
+  email_private: (v) => {
+    const [local, domain] = v.toLowerCase().split('@');
+    return !ROLE_MAILBOX.has(local) && !/\.(?:png|jpe?g|gif|svg|webp|pdf|mp4|mov)$/.test(domain) && !/(?:^|\.)example\.(?:com|org|net)$/.test(domain);
+  },
+  person_name: (v) => !v.split(' ').some((w) => NOT_A_NAME.has(w)),
   /* "password: x" always; "password is x" only when x has a digit or a symbol */
-  { id: 'password', level: 'block', re: /(?:password|passwd|passcode|密码)\s*(is|是|为|[:=：])\s*["'“]?([^\s"'”,;，。]{4,64})/gi,
-    keep: (m) => !placeholder(m[2]) && (/[:=：]/.test(m[1]) || /[^\p{L}]/u.test(m[2].replace(/[.!?。！？]+$/, ''))), value: (m) => m[2] },
-  { id: 'ssn', level: 'block', re: /(?<![\w-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![\w-])/g },
-  { id: 'ssn', level: 'block', re: /\b(?:SSN|social security)(?: number| no\.?| #)?\s*(?:is)?\s*[:#]?\s*(\d{9})\b/gi },
-  { id: 'card', level: 'block', re: /(?<![\w-])\d(?:[ -]?\d){12,18}(?![\w-])/g, keep: (m) => isCard(m[0]) },
-  { id: 'bank-account', level: 'block',
-    re: new RegExp(`\\b(?:routing|ABA|RTN)\\b${NUM_LABEL}(\\d{9})\\b[\\s\\S]{0,120}?\\b(?:account|acct)\\b${NUM_LABEL}(\\d{4,17})\\b|\\b(?:account|acct)\\b${NUM_LABEL}(\\d{4,17})\\b[\\s\\S]{0,120}?\\b(?:routing|ABA|RTN)\\b${NUM_LABEL}(\\d{9})\\b`, 'gi'),
-    keep: (m) => isRouting(m[1] || m[4]), value: (m) => m[2] || m[3] },
+  password_value: (v, m) => !PLACEHOLDER.test(v) && (/[:=：]/.test(m[1]) || /[^\p{L}]/u.test(v.replace(/[.!?。！？]+$/, ''))),
+};
 
-  { id: 'phone', level: 'warn', re: /(?<![\w/=.+-])(?:\+?1[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]?\d{3}[ .-]?\d{4}(?![\w/-]|\.\w)/g, keep: isPrivatePhone },
-  { id: 'phone', level: 'warn', re: /(?<![\w/=.+-])(?:\+?86[ -]?)?1[3-9]\d{9}(?![\w/-]|\.\w)/g },
-  { id: 'email', level: 'warn', re: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}/g, keep: isPrivateEmail },
-  { id: 'address', level: 'warn', re: /\b\d{1,6}\s+(?:[A-Z][A-Za-z'.-]*\s+){1,4}(?:Street|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Lane|Ln|Court|Ct|Way|Place|Pl|Terrace|Circle|Parkway|Pkwy|Highway|Hwy|(?:St|Dr)(?!\.?\s+[A-Z][a-z]))\b/g },
-  { id: 'address', level: 'warn', re: /[一-龥]{2,12}(?:路|街|大道|巷|弄)\d+号/g },
-  { id: 'birth-date', level: 'warn',
-    re: /(?:\bDOB\b|\bD\.O\.B\.?|date of birth|birth ?date|\bborn(?: on)?|birthday|出生日期|出生于|生日)\s*(?:is|是)?\s*[:：]?\s*(\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2},? \d{4})/gi },
-  { id: 'id-number', level: 'warn',
-    re: /(?:passport|护照|driver'?s? licen[cs]e|身份证|ID (?:card )?(?:number|no\.?|#)|A-number|alien (?:registration )?number|green card)(?:\s*(?:number|no\.?|#|号码?))?\s*(?:is|是)?\s*[:：#]?\s*((?=[A-Z0-9-]*\d)[A-Z0-9][A-Z0-9-]{5,19})/gi },
-  { id: 'id-number', level: 'warn', re: /\bA-?\d{3}-?\d{3}-?\d{2,3}\b/g },
-  { id: 'id-number', level: 'warn', re: /(?<![\w-])[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?![\w-])/g, keep: (m) => isChinaId(m[0]) },
-  { id: 'victim-story', level: 'warn',
-    re: new RegExp(`\\b(${NAME_EN})\\b[^.!?\\n]{0,60}?\\b(?:${VICTIM_EN})\\b|\\b(?:${VICTIM_EN})\\b[^.!?\\n]{0,60}?\\b(${NAME_EN})\\b`, 'g'),
-    keep: (m) => isPersonName(m[1] || m[2]), value: (m) => m[1] || m[2] },
-  { id: 'victim-story', level: 'warn', re: new RegExp(`(${NAME_ZH})[^。！？\\n]{0,15}?(?:${VICTIM_ZH})|(?:${VICTIM_ZH})[^。！？\\n]{0,15}?(${NAME_ZH})`, 'g'),
-    value: (m) => m[1] || m[2] },
-];
+/* Shannon entropy, bits per character. */
+function entropy(text) {
+  const s = [...String(text)];
+  const freq = new Map();
+  for (const c of s) freq.set(c, (freq.get(c) || 0) + 1);
+  return [...freq.values()].reduce((h, n) => h - (n / s.length) * Math.log2(n / s.length), 0);
+}
 
 /* ------------------------------------------------------------
- *  Allow list, masking, and the walk over a JSON body.
+ *  The pack: data in, compiled rules out.
+ * ------------------------------------------------------------ */
+const DEFAULT_PACK = path.join(__dirname, 'sentinel-rules.json');
+
+function compile(r) {
+  return { ...r, re: new RegExp(r.regex, `g${(r.flags || '').replace('g', '')}`), keys: (r.keywords || []).map((k) => k.toLowerCase()),
+    base: level(r.likelihood, 2), min: level(r.threshold, 2), context: [].concat(r.context || []) };
+}
+
+/* user: { disable: [id], rules: [{ id, ...fields }] } -- a known id
+ * takes the given fields (e.g. { id: 'phone-us', mode: 'warn' }); a
+ * new id is a new rule. */
+function loadPack(file = DEFAULT_PACK, user = {}) {
+  const pack = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const byId = new Map(pack.rules.map((r) => [r.id, r]));
+  for (const r of user.rules || []) byId.set(r.id, { ...byId.get(r.id), ...r });
+  for (const id of user.disable || []) byId.delete(id);
+  return { name: `${pack.pack}@${pack.version}`, rules: [...byId.values()].filter((r) => r.regex).map(compile) };
+}
+
+let defaultPack;
+const packOf = (ctx) => ctx.pack || (defaultPack ||= loadPack());
+
+/* ------------------------------------------------------------
+ *  Values: normalize, hash, allow, mask.
  * ------------------------------------------------------------ */
 /* Numbers compare by digits (a leading US 1 dropped); text by lower case. */
-function allowKey(s) {
-  const d = digits(s);
-  if (d.length >= 7) return `#${d.length === 11 && d[0] === '1' ? d.slice(1) : d}`;
-  return String(s).trim().toLowerCase();
+function normalize(value) {
+  const s = String(value).trim();
+  if (/^[\d\s().+-]+$/.test(s) && digits(s).length >= 7) {
+    const d = digits(s);
+    return `#${d.length === 11 && d[0] === '1' ? d.slice(1) : d}`;
+  }
+  return s.replace(/\s+/g, ' ').toLowerCase();
 }
+
+const keyedHash = (value, key) => crypto.createHmac('sha256', String(key)).update(normalize(value)).digest('hex').slice(0, 16);
 
 /* The values never to flag: `{ "allow": [...] }` in file (if any), plus extra (e.g. the user's own email). */
 function allowList(file, extra = []) {
   let listed = [];
   try { listed = [].concat(JSON.parse(fs.readFileSync(file, 'utf8')).allow || []); } catch { /* no file, no list */ }
-  return new Set([...listed, ...extra].filter((s) => typeof s === 'string' && s.trim()).map(allowKey));
+  return new Set([...listed, ...extra].filter((s) => typeof s === 'string' && s.trim()).map(normalize));
 }
 
 function mask(value) {
@@ -160,15 +158,78 @@ function mask(value) {
   return `${s.slice(0, 2).join('')}…${s.slice(-2).join('')}`;
 }
 
-/* Each rule's matches in one string that are neither excused nor allowed. */
-function* findings(text, allow) {
-  for (const rule of RULES) {
-    for (const m of text.matchAll(rule.re)) {
-      if (rule.keep && !rule.keep(m)) continue;
-      const value = rule.value ? rule.value(m) : (m[1] ?? m[0]);
-      if (allow.has(allowKey(value)) || allow.has(allowKey(m[0]))) continue;
-      yield { rule, m, value };
+/* Valid UTF-8 with no NUL byte counts as text. */
+const isText = (data) => !data.includes(0) && Buffer.from(data.toString('utf8')).equals(data);
+
+/* ------------------------------------------------------------
+ *  Known values: the user's own secrets and identity, kept only
+ *  as keyed hashes. A number is matched by its digits, a phrase by
+ *  its words, anything else as one token.
+ * ------------------------------------------------------------ */
+function knownEntry(value, key, label = '') {
+  const n = normalize(value);
+  const kind = n.startsWith('#') ? 'digits' : n.includes(' ') ? 'phrase' : 'token';
+  return { hash: keyedHash(value, key), kind, n: kind === 'phrase' ? n.split(' ').length : 1, label };
+}
+
+function* candidates(text, kinds) {
+  if (kinds.has('digits')) for (const m of text.matchAll(/[+(]?\d[\d\s().-]{5,40}\d/g)) yield m[0];
+  if (kinds.has('token')) {
+    for (const t of text.split(/\s+/)) {
+      const c = t.replace(/^["'`(<[{]+|["'`)>\]},;.!?:]+$/g, '');
+      if (c.length >= 6) yield c;
+      yield* c.split(/["'`,;()<>[\]{}=:@/?&#]+/).filter((p) => p.length >= 6 && p !== c);
     }
+  }
+  const words = kinds.phrases.size ? text.split(/\s+/).filter(Boolean) : [];
+  for (const n of kinds.phrases) for (let i = 0; i + n <= words.length; i++) yield words.slice(i, i + n).join(' ').replace(/[.,!?;:]+$/, '');
+}
+
+function* knownFindings(text, known, key) {
+  if (!known?.length || !key) return;
+  const byHash = new Map(known.map((k) => [k.hash, k]));
+  const kinds = new Set(known.map((k) => k.kind));
+  kinds.phrases = new Set(known.filter((k) => k.kind === 'phrase').map((k) => k.n));
+  for (const c of candidates(text, kinds)) {
+    const hit = byHash.get(keyedHash(c, key));
+    if (hit) yield { rule: { id: 'known-value', mode: 'block' }, value: c, whole: c, likelihood: 4, label: hit.label, pack: 'known' };
+  }
+}
+
+/* ------------------------------------------------------------
+ *  Finding: one string, every rule.
+ * ------------------------------------------------------------ */
+const pick = (m, group) => (Array.isArray(group) ? group.map((g) => m[g]).find(Boolean) : group ? m[group] : m[0]);
+
+function likelihoodAt(rule, m, lower) {
+  let l = rule.base;
+  for (const c of rule.context) {
+    const w = c.window || 50;
+    const near = lower.slice(Math.max(0, m.index - w), m.index + m[0].length + w);
+    if ((c.words || []).some((word) => near.includes(word.toLowerCase()))) l += c.adjust || 0;
+  }
+  return Math.max(0, Math.min(4, l));
+}
+
+function* ruleFindings(text, pack) {
+  const lower = text.toLowerCase();
+  for (const rule of pack.rules) {
+    if (rule.keys.length && !rule.keys.some((k) => lower.includes(k))) continue;
+    for (const m of text.matchAll(rule.re)) {
+      const value = pick(m, rule.group);
+      if (!value) continue;
+      if (rule.validator && !VALIDATORS[rule.validator]?.(rule.validator_group ? m[rule.validator_group] : value, m)) continue;
+      if (rule.entropy && entropy(value) < rule.entropy) continue;
+      const l = likelihoodAt(rule, m, lower);
+      if (l >= rule.min) yield { rule, value, whole: m[0], likelihood: l, pack: pack.name };
+    }
+  }
+}
+
+function* findings(text, ctx) {
+  const allow = ctx.allow || new Set();
+  for (const f of [...knownFindings(text, ctx.known, ctx.key), ...ruleFindings(text, packOf(ctx))]) {
+    if (!allow.has(normalize(f.value)) && !allow.has(normalize(f.whole))) yield f;
   }
 }
 
@@ -179,63 +240,102 @@ function walk(v, field, visit) {
   return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, field ? `${field}.${k}` : k, visit)]));
 }
 
-/* value: a string or a JSON body; ctx.field names a bare string. */
+/* Every string in a JSON value with its path ("files[1].text"). */
+function flatten(value, field = '') {
+  const out = [];
+  walk(value, field, (s, p) => out.push({ path: p, value: s }));
+  return out;
+}
+
 function check(value, ctx = {}) {
-  const allow = ctx.allow || new Set();
   const hits = new Map();
-  walk(value, ctx.field || '', (text, field) => {
-    for (const { rule, value: v } of findings(text, allow)) {
-      const hit = { rule: rule.id, level: rule.level, field, masked: mask(v) };
-      hits.set(JSON.stringify(hit), hit);
+  for (const { path: field, value: text } of flatten(value, ctx.field || '')) {
+    for (const f of findings(text, ctx)) {
+      const hit = { rule: f.rule.id, mode: f.rule.mode, likelihood: LIKELIHOOD[f.likelihood], field, masked: mask(f.value), pack: f.pack,
+        ...(ctx.key ? { hash: keyedHash(f.value, ctx.key) } : {}), ...(f.label ? { label: f.label } : {}) };
+      hits.set(`${hit.rule}|${field}|${hit.masked}|${hit.hash}`, hit);
     }
-    return text;
-  });
+  }
   return [...hits.values()];
 }
 
-/* A copy with every finding masked: what the log may keep. */
-function scrub(value, allow = new Set()) {
+/* A copy with every finding's span masked and the rest kept. */
+function redact(value, ctx = {}) {
   return walk(value, '', (text) => {
     let out = text;
-    for (const { m, value: v } of findings(text, allow)) out = out.split(m[0]).join(m[0].split(v).join(mask(v)));
+    for (const f of findings(text, ctx)) out = out.split(f.whole).join(f.whole.split(f.value).join(mask(f.value)));
     return out;
   });
 }
 
-/* Valid UTF-8 with no NUL byte counts as text. */
-const isText = (data) => !data.includes(0) && Buffer.from(data.toString('utf8')).equals(data);
-
 /* ------------------------------------------------------------
- *  Deciding, and reading back a JSONL request log.
+ *  Deciding, fingerprints and the precision a rule earns.
  * ------------------------------------------------------------ */
-/* permitted: rule ids the user let through for this one send. */
-function decide(hits, permitted = new Set()) {
-  return hits.map((h) => ({ ...h, action: h.level === 'warn' ? 'warned' : permitted.has(h.rule) ? 'sent anyway' : 'blocked' }));
+const fingerprint = (hit, dest, key) => keyedHash(`${hit.rule}\u0000${hit.hash || hit.masked}\u0000${dest || ''}`, key);
+
+/* permitted: rule ids let through for this one send; baseline: the
+ * fingerprints the user already said may go to dest. */
+function decide(hits, { permitted = new Set(), baseline = new Set(), dest = '', key } = {}) {
+  return hits.map((h) => {
+    const fp = key ? fingerprint(h, dest, key) : undefined;
+    const action = h.mode === 'shadow' ? 'shadowed' : baseline.has(fp) ? 'baselined' : h.mode === 'warn' ? 'warned'
+      : permitted.has(h.rule) ? 'sent anyway' : 'blocked';
+    return { ...h, action, ...(fp ? { fp } : {}) };
+  });
 }
 
 const wentOut = (hits) => !hits.some((h) => h.action === 'blocked');
 
+/* records: decided hits as written down (with `why` on a bypass).
+ * precision = 1 - false positives / hits; a block rule with 5+ hits
+ * under 0.8 should drop to warn. */
+function stats(records) {
+  const out = {};
+  for (const r of records) {
+    const s = out[r.rule] ||= { mode: r.mode, hits: 0, blocked: 0, warned: 0, shadowed: 0, 'sent anyway': 0, baselined: 0, 'false-positive': 0, 'test-data': 0, 'send-once': 0 };
+    s.hits++;
+    if (r.action in s) s[r.action]++;
+    if (r.why in s) s[r.why]++;
+  }
+  for (const s of Object.values(out)) {
+    s.precision = Math.round((1 - s['false-positive'] / s.hits) * 100) / 100;
+    s.demote = s.mode === 'block' && s.hits >= 5 && s.precision < 0.8;
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------
+ *  Reading back a JSONL request log.
+ * ------------------------------------------------------------ */
 /* One logged request { url, sent, sentinel? }: the hits recorded when
  * it was sent, else what the rules find now in its URL path and body
  * (lines written before the sentinel, or before a newer rule). */
-function lineHits(e, allow = new Set()) {
+function lineHits(e, ctx = {}) {
   if (e.sentinel?.length) return e.sentinel;
   let route = e.url || '';
   try { const u = new URL(route); route = u.pathname + u.search; } catch { /* keep as is */ }
-  return [...check(route, { field: 'url', allow }), ...check(e.sent, { allow })];
+  return [...check(route, { ...ctx, field: 'url' }), ...check(e.sent, { ...ctx, field: '' })];
 }
 
-/* A JSONL log (one request per line): the lines whose request went
- * out carrying private-looking values. n is the 0-based line number. */
-function scanJsonl(text, allow = new Set()) {
+/* The lines whose request went out carrying hits the user would see
+ * (shadow hits are left out). n is the 0-based line number. */
+function scanJsonl(text, ctx = {}) {
   const out = [];
   String(text).split('\n').filter(Boolean).forEach((l, n) => {
     let entry;
     try { entry = JSON.parse(l); } catch { return; }
-    const hits = lineHits(entry, allow);
+    const hits = lineHits(entry, ctx).filter((h) => h.mode !== 'shadow');
     if (hits.length && wentOut(hits)) out.push({ n, entry, hits });
   });
   return out;
 }
 
-module.exports = { RULES, check, scrub, mask, isText, allowList, decide, wentOut, lineHits, scanJsonl };
+/* Pack samples: {} is dropped, {x*N} / {alnum*N} repeat, so no sample
+ * in the pack looks like a live key. */
+const ALNUM = 'aB3dE5gH7jK9mN2pQ4sT6vW8yZ0bC1fGhJ4kL6nP8rS0uX2zD5';
+function expandSample(text) {
+  return String(text).replace(/\{\}/g, '').replace(/\{(\w+)\*(\d+)\}/g, (_, ch, n) => (ch === 'alnum' ? ALNUM.repeat(4).slice(0, Number(n)) : ch.repeat(Number(n))));
+}
+
+module.exports = { LIKELIHOOD, VALIDATORS, loadPack, check, flatten, redact, decide, wentOut, stats, allowList, knownEntry, keyedHash, fingerprint, normalize,
+  lineHits, scanJsonl, mask, isText, entropy, expandSample };

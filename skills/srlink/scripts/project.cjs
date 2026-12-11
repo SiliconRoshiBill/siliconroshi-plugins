@@ -94,6 +94,17 @@ function briefText(b) {
   ].join('\n');
 }
 
+/* The goal, kept where the sentinel's relevance check reads it
+ * (~/.srlink/agents/<project>/brief.json, Contract 10). */
+function keepGoal(b) {
+  try {
+    const dir = path.join(process.env.SRLINK_HOME || path.join(require('os').homedir(), '.srlink'), 'agents', path.basename(String(b.project)));
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(dir, 'brief.json'), JSON.stringify({ project: b.project, goal: b.goal, at: new Date().toISOString() }), { mode: 0o600 });
+  } catch { /* the brief still prints */ }
+  return b;
+}
+
 async function skill(srlink, f) {
   const name = f._[1];
   if (!name) throw new Error('SRdesk > which skill? srlink project skill <name> (srlink project brief lists them)');
@@ -176,7 +187,7 @@ async function run(srlink, args) {
   const f = srlink.flags(args);
   const cmd = f._[0];
   if (!cmd) return projects(srlink);
-  if (cmd === 'brief') return briefText(await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/brief`));
+  if (cmd === 'brief') return briefText(keepGoal(await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/brief`)));
   if (cmd === 'skill') return skill(srlink, f);
   if (cmd === 'note') { prescan('note', f._[1]); return note(srlink, f); }
   if (cmd === 'submit') prescan('submit', f.note, f.file);

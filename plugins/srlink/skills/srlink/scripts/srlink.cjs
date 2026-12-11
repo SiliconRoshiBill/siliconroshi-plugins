@@ -34,8 +34,8 @@
 //    node srlink.cjs found <postId> <personId> <platform> <handle>   (old name: claim)
 //    node srlink.cjs project [brief|skill|note|inbox|tasks|propose|decide|submit|review|get ...]   team projects on SRdesk (project.cjs)
 //    node srlink.cjs log [N]                     last N server requests (~/.srlink/logs)
-//    node srlink.cjs sentinel [scan [--days 30]]  what the privacy sentinel caught (sentinel-srlink.cjs)
-//    --sentinel-ok <rule>  (any command) send once although the sentinel would block <rule>
+//    node srlink.cjs sentinel [stats | scan [--days 30] | known ...]  what the privacy sentinel caught (sentinel-srlink.cjs)
+//    --sentinel-ok <rule> --why false-positive|test-data|send-once   (any command) send although the sentinel would block <rule>
 //    node srlink.cjs web [install|uninstall|status]   the whole log in a browser (port 12108, this computer only)
 //    node srlink.cjs clipboard                   print the clipboard (macOS, Windows, Linux)
 //    node srlink.cjs setup | update              install the skill in every AI here (install.cjs)
@@ -130,12 +130,19 @@ const VERSION = (() => {
 })();
 
 /* The sentinel (sentinel-srlink.cjs) reads what is about to leave: the
- * URL and `scan` (the body, or a text file's bytes). A block stops the
- * request here; its log line says so and nothing is sent. */
-function screen(entry, route, scan) {
-  const hits = [...sentinel.check(route, 'url'), ...sentinel.check(scan)];
-  try { return sentinel.guard(hits, { rid: entry.rid, method: entry.method, path: sentinel.scrub(route.split('?')[0]) }); }
-  catch (e) { log.record({ ...entry, sentinel: e.hits, error: 'blocked by SRlink sentinel' }); throw e; }
+ * destination, the URL and `scan` (the body, or a text file's bytes).
+ * A block stops the request here; its log line says so and nothing is
+ * sent. Returns what the log line adds: { sentinel, relevance }. */
+function screen(entry, base, route, scan) {
+  const { hits, relevance, dest } = sentinel.inspect(base, route, scan);
+  const meta = { rid: entry.rid, method: entry.method, dest, path: sentinel.scrub(route.split('?')[0]) };
+  try {
+    const seen = sentinel.guard(hits, meta);
+    return { ...(seen.length ? { sentinel: seen } : {}), ...(relevance ? { relevance } : {}) };
+  } catch (e) {
+    log.record({ ...entry, sentinel: e.hits, ...(relevance ? { relevance } : {}), error: 'blocked by SRlink sentinel' });
+    throw e;
+  }
 }
 
 /* The ONE door to the server: every request is checked by the sentinel,
@@ -144,9 +151,9 @@ function screen(entry, route, scan) {
  * reply into data; `payload` is what goes on the wire. */
 async function send(method, route, token, base, { type, payload, sent, read, scan = sent }) {
   const rid = require('crypto').randomUUID().slice(0, 8);
-  const entry = { rid, method, url: sentinel.scrub(base + route), sent: sentinel.scrub(sent) };
-  const hits = screen(entry, route, scan);
-  if (hits.length) entry.sentinel = hits;
+  const c = sentinel.ctx();
+  const entry = { rid, method, url: sentinel.scrub(base + route, c), sent: sentinel.scrub(sent, c) };
+  Object.assign(entry, screen(entry, base, route, scan));
   const headers = {
     'content-type': type,
     'user-agent': `srlink/${VERSION} (${process.platform}; ${agentName()})`,
@@ -157,7 +164,7 @@ async function send(method, route, token, base, { type, payload, sent, read, sca
   try {
     const res = await fetch(base + route, { method, headers, body: payload });
     const data = await read(res);
-    log.record({ ...entry, status: res.status, ms: Date.now() - started, got: Buffer.isBuffer(data) ? { bytes: data.length } : sentinel.scrub(data) });
+    log.record({ ...entry, status: res.status, ms: Date.now() - started, got: Buffer.isBuffer(data) ? { bytes: data.length } : sentinel.scrub(data, c) });
     return { ok: res.ok, status: res.status, data };
   } catch (e) {
     log.record({ ...entry, ms: Date.now() - started, error: e.cause?.code || e.message });
@@ -191,6 +198,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function login(lang, name, url) {
   const base = trimUrl(url || process.env.SRLINK_URL || PRODUCTION);
+  sentinel.allowHost(base);
   const start = await api('POST', '/api/srlink/device/start', { lang, client_name: name || `${agentName()} on ${os.hostname()}` }, null, base);
   if (!start.ok) throw new Error(`login start failed: ${start.status} ${JSON.stringify(start.data)}`);
   const s = start.data;

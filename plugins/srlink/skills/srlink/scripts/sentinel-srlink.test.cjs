@@ -1,8 +1,11 @@
 // ============================================================
 //  sentinel-srlink.cjs -- the real CLI against a fake server: a
-//  blocked call never reaches it, --sentinel-ok sends once, a warning
-//  is sent and printed, the log keeps only masked values, a hand-in
-//  is read before its first upload, and the reports read back.
+//  blocked call never reaches it, --sentinel-ok sends once (or for
+//  good, with --why false-positive), a warning is sent and printed,
+//  the log keeps only masked values and keyed hashes, a hand-in is
+//  read before its first upload, destinations outside send_to are
+//  stopped, known values are matched by hash, the relevance hook asks
+//  a (fake) local AI once per text, and the reports read back.
 // ============================================================
 'use strict';
 
@@ -53,17 +56,20 @@ function cli(args) {
 const share = (title, ...more) => cli(['share', '--title', title, POST, 'x=https://x.com/a/status/1', ...more]);
 const logText = () => fs.readdirSync(path.join(home, 'logs')).map((f) => fs.readFileSync(path.join(home, 'logs', f), 'utf8')).join('');
 const logLines = () => logText().split('\n').filter(Boolean).map(JSON.parse);
-const hitLines = () => fs.readdirSync(path.join(home, 'sentinel')).flatMap((f) => fs.readFileSync(path.join(home, 'sentinel', f), 'utf8').split('\n').filter(Boolean)).map(JSON.parse);
+const sentinelFile = (name, data) => { fs.mkdirSync(path.join(home, 'sentinel'), { recursive: true }); fs.writeFileSync(path.join(home, 'sentinel', name), JSON.stringify(data)); };
+const hitLines = () => fs.readdirSync(path.join(home, 'sentinel')).filter((f) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)).flatMap((f) => fs.readFileSync(path.join(home, 'sentinel', f), 'utf8').split('\n').filter(Boolean)).map(JSON.parse);
 
 test('blocked: the server never hears of it; exit 1 with the masked line; logged as blocked', async () => {
   const r = await share('my password is hunter22');
   assert.equal(r.code, 1);
   assert.equal(seen.length, 0);
-  assert.match(r.stderr, /^SRlink sentinel > blocked: password in title \("h…2", masked\)\nNothing was sent\..*--sentinel-ok password$/m);
+  assert.match(r.stderr, /^SRlink sentinel > blocked: password in title \("h…2", masked\)\nNothing was sent\..*--sentinel-ok password --why false-positive\|test-data\|send-once$/m);
   const last = logLines().pop();
   assert.equal(last.error, 'blocked by SRlink sentinel');
   assert.deepEqual(last.sentinel.map((h) => [h.rule, h.action]), [['password', 'blocked']]);
-  assert.equal(hitLines().pop().action, 'blocked');
+  const rec = hitLines().pop();
+  assert.deepEqual([rec.action, rec.mode, rec.pack, rec.dest], ['blocked', 'block', 'srsentinel-default@1.0.0', new URL(base).host]);
+  assert.match(rec.hash, /^[0-9a-f]{16}$/);
   assert.doesNotMatch(logText() + JSON.stringify(hitLines()), /hunter22/);
 });
 
@@ -72,11 +78,26 @@ test('--sentinel-ok: sends that one command; the next one is blocked again', asy
   assert.equal(once.code, 0, once.stderr);
   assert.equal(seen.length, 1);
   assert.equal(JSON.parse(seen[0].body).title, 'my password is hunter22');
-  assert.match(once.stderr, /sent anyway \(--sentinel-ok\): password in title/);
+  assert.match(once.stderr, /sent anyway \(--sentinel-ok, send-once\): password in title/);
   const again = await share('my password is hunter22');
   assert.equal(again.code, 1);
   assert.equal(seen.length, 1);
   assert.doesNotMatch(logText(), /hunter22/);
+});
+
+test('--why false-positive: sent now, and the same value to the same place is not stopped again', async () => {
+  const title = 'Ticket SSN 321-54-9876 is our form id';
+  assert.equal((await share(title)).code, 1);
+  const ok = await share(title, '--sentinel-ok', 'ssn', '--why', 'false-positive');
+  assert.equal(ok.code, 0, ok.stderr);
+  const later = await share(title);
+  assert.equal(later.code, 0, later.stderr);
+  assert.equal(seen.length, 2);
+  assert.equal(hitLines().pop().action, 'baselined');
+  assert.doesNotMatch(fs.readFileSync(path.join(home, 'sentinel', 'baseline.json'), 'utf8'), /321|9876/);
+  const bad = await share(title, '--sentinel-ok', 'ssn', '--why', 'because');
+  assert.equal(bad.code, 1);
+  assert.match(bad.stderr, /--why must be false-positive, test-data, send-once/);
 });
 
 test('--sentinel-ok for another rule does not let this one through', async () => {
@@ -85,14 +106,22 @@ test('--sentinel-ok for another rule does not let this one through', async () =>
   assert.equal(seen.length, 0);
 });
 
-test('warning: sent, printed for the AI, masked in the log line and the hit file', async () => {
+test('shadow: written down only; nothing printed', async () => {
+  const r = await share('Call Lucy at 415-555-0177');
+  assert.equal(r.code, 0);
+  assert.equal(r.stderr, '');
+  assert.deepEqual(logLines().pop().sentinel.map((h) => [h.rule, h.action]), [['phone-us', 'shadowed']]);
+});
+
+test('warning: a rule raised to warn in rules.json is sent, printed, masked in the log line and the hit file', async () => {
+  sentinelFile('rules.json', { rules: [{ id: 'phone-us', mode: 'warn' }] });
   const r = await share('Call Lucy at 415-555-0123');
   assert.equal(r.code, 0, r.stderr);
   assert.equal(seen.length, 1);
-  assert.match(r.stderr, /SRlink sentinel > warning: phone in title \("41…23", masked\)\. It was sent/);
+  assert.match(r.stderr, /SRlink sentinel > warning: phone-us in title \("41…23", masked\)\. It was sent/);
   const last = logLines().pop();
   assert.equal(last.sent.title, 'Call Lucy at 41…23');
-  assert.deepEqual(last.sentinel.map((h) => [h.rule, h.level, h.field, h.masked, h.action]), [['phone', 'warn', 'title', '41…23', 'warned']]);
+  assert.deepEqual(last.sentinel.map((h) => [h.rule, h.mode, h.field, h.masked, h.action]), [['phone-us', 'warn', 'title', '41…23', 'warned']]);
   assert.doesNotMatch(logText(), /555-0123/);
   assert.equal(hitLines().pop().via, 'srlink share');
 });
@@ -128,7 +157,7 @@ test('project submit: a binary is read by name only', async () => {
 });
 
 test('project note: the note text is read before any request', async () => {
-  const r = await cli(['project', 'note', 'Key for the bot: ' + ['gh', 'p_'].join('') + 'a'.repeat(36), '--topic', 'bot']);
+  const r = await cli(['project', 'note', 'Key for the bot: ' + ['gh', 'p_'].join('') + require('./sentinel.cjs').expandSample('{alnum*36}'), '--topic', 'bot']);
   assert.equal(r.code, 1);
   assert.match(r.stderr, /blocked: github-token in note/);
   assert.equal(seen.length, 0);
@@ -138,7 +167,8 @@ test('srlink sentinel: today and the week, the last hits masked', async () => {
   const r = await cli(['sentinel']);
   assert.equal(r.code, 0);
   assert.match(r.stdout, /today: {7}\d+ blocked, \d+ warnings?, \d+ sent anyway/);
-  assert.match(r.stdout, /warned {6}phone in title \("41…23", masked\) {2}srlink share/);
+  assert.match(r.stdout, /warned {6}phone-us in title \("41…23", masked\) {2}srlink share/);
+  assert.match(r.stdout, /\d+ more in shadow/);
   assert.doesNotMatch(r.stdout, /hunter22|555-0123/);
 });
 
@@ -150,15 +180,15 @@ function oldLog(sub, daysAgo, sent) {
 
 test('srlink sentinel scan: finds what went out before the sentinel, within --days', async () => {
   oldLog('archive', 10, { title: 'my password is hunter22' });
-  oldLog('archive', 40, { summary: 'DOB: 03/14/1990' });
+  oldLog('archive', 40, { summary: 'SSN 123-45-6789' });
   const month = await cli(['sentinel', 'scan']);
   assert.match(month.stdout, /^SRlink sentinel scan: 30 days \(.* to .*\), \d+ requests, \d+ private-looking values went out:/);
   assert.match(month.stdout, /block {2}password in title \("h…2", masked\) {2}POST \/api\/srlink\/posts {2}\[old10\]/);
-  assert.match(month.stdout, /warn {3}phone in title \("41…23", masked\)/);
+  assert.match(month.stdout, /warn {3}phone-us in title \("41…23", masked\)/);
   assert.doesNotMatch(month.stdout, /old40|hunter22/);
   assert.doesNotMatch(month.stdout, /blocked by/);
   const longer = await cli(['sentinel', 'scan', '--days', '60']);
-  assert.match(longer.stdout, /birth-date in summary .*\[old40\]/);
+  assert.match(longer.stdout, /ssn in summary .*\[old40\]/);
 });
 
 test('web: marked lines, the Sentinel filter and its count', () => {
@@ -183,4 +213,66 @@ test('the user\'s own SRlink email is never flagged', async () => {
   const r = await share('Write to lucy.chen@gmail.com');
   assert.equal(r.code, 0);
   assert.doesNotMatch(r.stderr, /sentinel/);
+});
+
+test('destination: a host outside send_to is never reached; send_to in config.json lets it through', async () => {
+  const other = http.createServer((req, res) => { seen.push({ other: true }); res.end('{}'); });
+  await new Promise((ok) => other.listen(0, '127.0.0.1', ok));
+  const there = `http://127.0.0.1:${other.address().port}`;
+  await assert.rejects(srlink.api('GET', '/api/x', null, 't', there), /blocked: destination in url \("127\.0\.0\.1:\d+", masked\)/);
+  assert.equal(seen.length, 0);
+  sentinelFile('config.json', { send_to: [new URL(there).host] });
+  assert.equal((await srlink.api('GET', '/api/x', null, 't', there)).ok, true);
+  assert.equal(seen.length, 1);
+  sentinelFile('config.json', {});
+  other.close();
+});
+
+test('known values: added by hand or from a .env, kept as keyed hashes, blocked when sent', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'srlink-env-'));
+  const env = path.join(dir, '.env');
+  const secret = 'Zq8wLm3Rt5Yp9Kv2';
+  fs.writeFileSync(env, `# local\nDB_PASSWORD="${secret}"\nDEBUG=true\n`);
+  assert.match((await cli(['sentinel', 'known', 'env', env])).stdout, /^Known values: 1 added from \.env/);
+  assert.match((await cli(['sentinel', 'known', 'add', '+1 415 555 0142', '--label', 'phone'])).stdout, /^Known values: 1 added/);
+  assert.match((await cli(['sentinel', 'known'])).stdout, /^Known values: 2 \(DB_PASSWORD, phone\)/);
+  assert.doesNotMatch(fs.readFileSync(path.join(home, 'sentinel', 'known.json'), 'utf8'), new RegExp(`${secret}|555`));
+  const r = await share(`the db one is ${secret}`);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /blocked: known-value in title \("Zq…v2", masked\)/);
+  assert.equal((await share('reach me on 415.555.0142')).code, 1);
+  assert.equal(seen.length, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('srlink sentinel stats: per rule, with the pack version and false positives', async () => {
+  const r = await cli(['sentinel', 'stats']);
+  assert.match(r.stdout, /^SRlink sentinel stats, last 90 days \(srsentinel-default@1\.0\.0\)/);
+  assert.match(r.stdout, /\n {2}ssn +block +\d+/);
+  assert.match(r.stdout, /\n {2}password +block +\d+/);
+});
+
+test('relevance: off by default; when set, the local AI is asked once per text and an unrelated part is a warning', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'srlink-ai-'));
+  const calls = path.join(dir, 'calls');
+  const fake = path.join(dir, 'fake-ai.cjs');
+  fs.writeFileSync(fake, `require('fs').appendFileSync(${JSON.stringify(calls)}, 'x'); process.stdout.write('Sure. {"verdict":"unrelated","spans":["my divorce hearing on Friday"]}');`);
+  fs.mkdirSync(path.join(home, 'agents', 'p'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'agents', 'p', 'brief.json'), JSON.stringify({ project: 'p', goal: 'Help people get home safe.' }));
+  const text = `Flyer draft done. Also I cannot come Friday because of my divorce hearing on Friday; ${'words '.repeat(10)}`;
+  const quiet = await cli(['project', 'note', text, '--topic', 'flyer']);
+  assert.equal(quiet.code, 0, quiet.stderr);
+  assert.equal(fs.existsSync(calls), false);
+  sentinelFile('config.json', { relevance: { cmd: `"${process.execPath}" "${fake}"`, min_chars: 50 } });
+  const r = await cli(['project', 'note', text, '--topic', 'flyer']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stderr, /warning: relevance in text \("my…ay", masked\)/);
+  assert.equal(logLines().pop().relevance, 'checked');
+  await cli(['project', 'note', text, '--topic', 'flyer']);
+  assert.equal(fs.readFileSync(calls, 'utf8'), 'x');
+  sentinelFile('config.json', { relevance: { cmd: 'exit 3', min_chars: 50 } });
+  await cli(['project', 'note', `${text} again`, '--topic', 'flyer']);
+  assert.equal(logLines().pop().relevance, 'skipped');
+  sentinelFile('config.json', {});
+  fs.rmSync(dir, { recursive: true, force: true });
 });

@@ -132,7 +132,7 @@ async function loadEntry() {
   const kv = el('div', 'kv');
   [[w().when, e.local || e.ts], [w().cmd, e.via], [w().ai, e.agent], [w().st, e.error ? 'ERROR ' + e.error : e.status], [w().ms, e.ms], [w().rid, e.rid]]
     .forEach(([k, v]) => { if (v !== undefined && v !== '') { kv.append(el('b', '', k), el('span', '', String(v))); } });
-  if (e.sentinel) box.append(el('h3', '', w().snFound), ...e.sentinel.map((h) => el('div', 'sn', [h.level, h.rule, h.field, '"' + h.masked + '"', h.action || ''].join('  '))));
+  if (e.sentinel) box.append(el('h3', '', w().snFound), ...e.sentinel.map((h) => el('div', 'sn', [h.action || h.mode, h.rule, h.field, '"' + h.masked + '"', h.pack || ''].join('  '))));
   box.append(kv, el('h3', '', w().sent), el('pre', '', show(e.sent)), el('h3', '', w().got), el('pre', '', show(e.got ?? e.raw)));
   box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
