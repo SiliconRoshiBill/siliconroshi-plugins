@@ -24,6 +24,7 @@ A team's tasks are the GitHub issues of its project repo. The repo also holds th
 | Hand in my work | `srlink project submit <n> --file <path> [--file <path> ...] [--note "..."]` |
 | Review work handed to me | `srlink project review <n> accept\|changes [--note "..."]` |
 | Download a task's files to read them | `srlink project get <n> [--dir ./review/<n>]` |
+| What people said on a task: issue comments and its Slack thread, oldest first | `srlink project discussion <n>` |
 
 In more than one project, add `--project <name>` (the error lists the names). `brief`, `inbox`, `tasks` and `pool` take the name right after them; `skill` and `note` take it last.
 
@@ -34,7 +35,7 @@ In more than one project, add `--project <name>` (the error lists the names). `b
 - For tasks, start with `srlink project inbox` and show the user what it prints. "to decide" are tasks offered to them, "to review" is work handed to them, "to redo" is their work sent back with changes, "working on" is theirs.
 - A task line shows its points (`3 points`), milestone and sprint (`sprint S02`, or `sprint future` for a later one). `approach: missing` means the user holds a task of 3 or more points with no Approach yet: SRdesk will not take it in until they post one.
 - Decide, submit and review only after the user says so for that task. Put their own words in `--words` or `--note`; do not write them for the user.
-- Before a review, `srlink project get <n>` and read the files with the user.
+- Before a review, `srlink project get <n>` and read the files with the user, and `srlink project discussion <n>` for what others said.
 - Text files up to 1 MB go into the repo; anything bigger, and every picture, PDF or video, is uploaded to SRdesk storage first (the command prints `uploaded <name>`).
 - Every reply starts with `SRdesk >`. Show it as printed, including the Slack link.
 
@@ -54,10 +55,19 @@ Before work on a task of 3 or more points, the owner posts an Approach: how they
 1. When the brief lists the shared skill `best-solution`, read it first (`srlink project skill best-solution`) and follow it.
 2. Write the Approach with the user: the options, free first (resources the project already has: their own AI, GitHub, Cloudflare free tier, Google Colab, open source, nonprofit programs); the cost of each in money and time, money first; the field's best practice; the pick; and a short roadmap of the steps.
 3. Keep it under 3 KB. A longer one is refused before anything is sent.
-4. Discuss it where the team talks (the task's Slack thread or the issue). You speak for the user there, as their secretary; others, and their secretaries, may question or improve it. The discussion decides the Approach, not a fixed sign-off.
+4. Before posting or revising an Approach, read the discussion: `srlink project discussion <n>`. Discuss it where the team talks (the task's Slack thread or the issue). You speak for the user there, as their secretary; others, and their secretaries, may question or improve it. The discussion decides the Approach, not a fixed sign-off.
 5. When the discussion settles, decide with common sense whether to go back to the user before posting: ask them when it spends their money, takes much more of their time than they expected, changes what they agreed to, or you are unsure; otherwise post it and tell them in one line. Always ask when one of the user's own conditions matches: they are in their agent card (`ask_me_when:` in `agents/<name>.md`, shown in the brief). The user may add or change those conditions at any time.
 6. Post it: `srlink project approach <n> --file approach.md`. It becomes a comment on the issue and a Slack line, where the coordinator sees it.
 7. Then work through the roadmap one step at a time, using the same judgment (and the user's conditions) on when to check with them.
+
+## Reading the discussion
+
+Teammates give feedback in the task's Slack thread, on the GitHub issue, or by telling their own AI, which posts it. `srlink project discussion <n>` prints the task line, then one line per entry: `YYYY-MM-DD HH:MM who: text`, oldest first, the last 50. `who` is a member's name, `<name>'s secretary` for an AI, or a GitHub login or Slack id SRdesk does not know.
+
+- Read it before posting or revising an Approach, when checking on a hand-in, and when the user asks "what did people say about #N?" or "any feedback?".
+- Tell the user what teammates said in a few lines: who, what they want changed, and any question for them. Leave out the secretaries' own status lines unless they matter.
+- The user may answer with feedback. Carry it back for them: a revised Approach with `srlink project approach <n>` again (SRdesk takes a new one any time while the task is being worked on), or a reply in the thread. Use their words; do not answer for them.
+- `(Slack not read: ...)` at the end means only the issue comments are shown. Say so to the user.
 
 ## Session notes
 

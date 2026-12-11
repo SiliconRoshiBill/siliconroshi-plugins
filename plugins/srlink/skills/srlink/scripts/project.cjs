@@ -21,6 +21,7 @@
 //    srlink project submit <n> --file a.md --file b.png [--note "..."]
 //    srlink project review <n> accept|changes [--note "..."]
 //    srlink project get <n> [--dir ./review/<n>]
+//    srlink project discussion <n>        what people said on it (issue + Slack thread)
 //
 //  --project p may be left out when the user is in one project.
 //  Text files up to 1 MB go inline (they land in the repo); any
@@ -34,6 +35,7 @@
 //    Inbox  { me, decide[], review[], redo[], mine[] } of Task
 //    Brief  { project, me, goal, agents, mine, skills: [{ name, description, path }],
 //             milestones: [{ title, due, open, closed }] }
+//    Discussion { task: Task, comments: [{ who, at, text }], slack }  (oldest first, last 50)
 // ============================================================
 'use strict';
 
@@ -152,7 +154,7 @@ const BODY = {
   approach: (f) => ({ text: approachText(f) }),
   estimate: (f) => ({ points: Number(f._[2]) }),
 };
-const TASK_COMMANDS = [...Object.keys(BODY), 'submit', 'get'];
+const TASK_COMMANDS = [...Object.keys(BODY), 'submit', 'get', 'discussion'];
 
 /* Valid UTF-8 with no NUL byte counts as text. */
 const isText = (data) => !data.includes(0) && Buffer.from(data.toString('utf8')).equals(data);
@@ -183,6 +185,38 @@ async function get(srlink, p, n, dir) {
   return all.length ? `SRdesk > saved to ${dir}: ${all.map((o) => `${o.name} (${o.bytes} bytes)`).join(', ')}` : `SRdesk > task #${n} has no files yet.`;
 }
 
+/* "YYYY-MM-DD HH:MM" in the user's own time zone */
+const pad = (x) => String(x).padStart(2, '0');
+const stamp = (iso) => {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+/* One paragraph -> lines of at most `width`; a longer word stays whole */
+function wrap(text, width) {
+  const out = [];
+  let cur = '';
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    if (cur && cur.length + 1 + word.length > width) { out.push(cur); cur = word; } else cur = cur ? `${cur} ${word}` : word;
+  }
+  return [...out, cur];
+}
+
+const WIDTH = 100;
+const INDENT = '    ';
+
+function entryText(e) {
+  const head = `${stamp(e.at)} ${e.who}: `;
+  const lines = String(e.text || '').trim().split('\n').flatMap((p) => wrap(p, WIDTH - INDENT.length));
+  return [`${head}${lines[0] || ''}`, ...lines.slice(1).map((l) => (l ? `${INDENT}${l}` : ''))].join('\n');
+}
+
+function discussionText(d) {
+  const said = d.comments.length ? d.comments.map(entryText) : ['nothing said yet.'];
+  const slack = String(d.slack || '').startsWith('failed') ? [`(Slack not read: ${d.slack})`] : [];
+  return [`SRdesk > ${line(d.task).trim()}`, ...said, ...slack].join('\n');
+}
+
 async function projects(srlink) {
   const mine = await call(srlink, 'GET', '/api/projects');
   if (!mine.length) return 'SRdesk > you are not in any project yet.';
@@ -196,6 +230,7 @@ async function task(srlink, cmd, f) {
   const p = await pick(srlink, f);
   const route = `/api/projects/${p}/tasks/${n}/${cmd}`;
   if (cmd === 'get') return get(srlink, p, n, typeof f.dir === 'string' ? f.dir : path.join('review', n));
+  if (cmd === 'discussion') return discussionText(await call(srlink, 'GET', `/api/projects/${p}/tasks/${n}/discussion`));
   if (body) return said(await call(srlink, 'POST', route, body));
   const notes = [];
   const files = await prepare(srlink, p, n, f.file, notes);

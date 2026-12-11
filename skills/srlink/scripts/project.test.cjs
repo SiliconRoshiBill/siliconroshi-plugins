@@ -339,3 +339,35 @@ test('estimate: the coordinator sets points; SRdesk gets a number', async () => 
   assert.deepEqual(json('POST', '/api/projects/reachhomesafe/tasks/12/estimate'), { points: 5 });
   assert.match(out, /Bill estimates 5 points\./);
 });
+
+test('discussion: the task line, then one line per entry in the user\'s time; long text wraps indented', async () => {
+  const long = `${'word '.repeat(30)}end`;
+  routes['GET /api/projects/reachhomesafe/tasks/7/discussion'] = [200, { task: TASK, slack: 'read 1 messages', comments: [
+    { who: "lucy's secretary", at: '2026-12-02T09:00:00.000Z', text: 'Approach\n\nUse the shelter\'s words.' },
+    { who: 'bill', at: '2026-12-02T09:30:00.000Z', text: long },
+  ] }];
+  const tz = process.env.TZ;
+  process.env.TZ = 'UTC';
+  const out = await project.run(srlink, ['discussion', '7']);
+  process.env.TZ = tz;
+  if (tz === undefined) delete process.env.TZ;
+  assert.equal(out, [
+    'SRdesk > #7 Flyer  [doing, owner lucy, due 2026-12-20]',
+    "2026-12-02 09:00 lucy's secretary: Approach",
+    '',
+    "    Use the shelter's words.",
+    `2026-12-02 09:30 bill: ${'word '.repeat(18)}word`,
+    `    ${'word '.repeat(11)}end`,
+  ].join('\n'));
+  assert.equal(sent('GET', '/api/projects/reachhomesafe/tasks/7/discussion').headers.authorization, 'Bearer srl_test');
+});
+
+test('discussion: nothing said yet, and a Slack failure is shown', async () => {
+  routes['GET /api/projects/reachhomesafe/tasks/7/discussion'] = [200, { task: TASK, comments: [], slack: 'failed: Slack conversations.history: not_in_channel' }];
+  assert.equal(await project.run(srlink, ['discussion', '7']), [
+    'SRdesk > #7 Flyer  [doing, owner lucy, due 2026-12-20]',
+    'nothing said yet.',
+    '(Slack not read: failed: Slack conversations.history: not_in_channel)',
+  ].join('\n'));
+  await assert.rejects(project.run(srlink, ['discussion']), /which task\?/);
+});
