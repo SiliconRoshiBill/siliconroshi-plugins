@@ -14,23 +14,47 @@ A team's tasks are the GitHub issues of its project repo. The repo also holds th
 | Save a note of this session in the repo | `srlink project note "<text>" --topic <topic>` |
 | What waits for me | `srlink project inbox` |
 | Open tasks | `srlink project tasks` |
+| Tasks anyone may claim (the pool) | `srlink project pool` |
+| Take a task from the pool | `srlink project claim <n> [--due YYYY-MM-DD]` |
+| Put my task back in the pool | `srlink project unclaim <n> [--note "..."]` |
+| Post how I will do a task (the Approach, 3 KB at most) | `srlink project approach <n> --file approach.md` or `--text "..."` |
 | Give a task to someone, with a due date | `srlink project propose <n> --to <name> --due YYYY-MM-DD [--milestone "<milestone title>"]` |
 | Accept or decline a task given to me | `srlink project decide <n> accept\|decline [--due YYYY-MM-DD] [--words "<the user's own words>"]` |
 | Hand in my work | `srlink project submit <n> --file <path> [--file <path> ...] [--note "..."]` |
 | Review work handed to me | `srlink project review <n> accept\|changes [--note "..."]` |
 | Download a task's files to read them | `srlink project get <n> [--dir ./review/<n>]` |
 
-In more than one project, add `--project <name>` (the error lists the names). `brief`, `inbox` and `tasks` take the name right after them; `skill` and `note` take it last.
+In more than one project, add `--project <name>` (the error lists the names). `brief`, `inbox`, `tasks` and `pool` take the name right after them; `skill` and `note` take it last.
 
 ## How to work
 
 - Before any work on a team project, run `srlink project brief` and follow it for the rest of the session: the goal, `AGENTS.md`, and the user's own agent file are the project's instructions. Before using a shared skill, read it with `srlink project skill <name>`.
 - A task line ends with `milestone <title>` when the task is in one. To put a task in a milestone, give its title exactly as the brief lists it (`--milestone`); a 404 means no open milestone has that title.
 - For tasks, start with `srlink project inbox` and show the user what it prints. "to decide" are tasks offered to them, "to review" is work handed to them, "to redo" is their work sent back with changes, "working on" is theirs.
+- A task line shows its points (`3 points`), milestone and sprint (`sprint S02`, or `sprint future` for a later one). `approach: missing` means the user holds a task of 3 or more points with no Approach yet: SRdesk will not take it in until they post one.
 - Decide, submit and review only after the user says so for that task. Put their own words in `--words` or `--note`; do not write them for the user.
 - Before a review, `srlink project get <n>` and read the files with the user.
 - Text files up to 1 MB go into the repo; anything bigger, and every picture, PDF or video, is uploaded to SRdesk storage first (the command prints `uploaded <name>`).
 - Every reply starts with `SRdesk >`. Show it as printed, including the Slack link.
+
+## The pool and claiming
+
+"What can I pick up?" → `srlink project pool` and show what it prints. The pool is every open task nobody holds; the current sprint comes first, then milestone order, then the smallest. Help the user choose (the brief's goal and their agent file say what fits them).
+
+- Claim only after the user said yes to that one task. Never claim on your own, and never several at once to "hold" them.
+- Without `--due` the claim is due in the project's claim days (7 by default); a claim lasts at most 14 days. Ask the user for a date if they have one.
+- A claim not handed in a few days after its due date goes back to the pool by itself, and the user is told in Slack. If they cannot finish, `srlink project unclaim <n>` (with their own reason in `--note`) so someone else can take it.
+- A 409 on claim means someone else holds it now: show the pool again.
+
+## The Approach (best solution first)
+
+Before work on a task of 3 or more points, the owner posts an Approach: how they will do it. SRdesk refuses to take in such a task without one posted after the latest claim. A smaller task may have one too.
+
+1. When the brief lists the shared skill `best-solution`, read it first (`srlink project skill best-solution`) and follow it.
+2. Write the Approach with the user: the options, free first (resources the project already has: their own AI, GitHub, Cloudflare free tier, Google Colab, open source, nonprofit programs); the cost of each in money and time, money first; the field's best practice; the pick; and a short roadmap of the steps.
+3. Keep it under 3 KB. A longer one is refused before anything is sent.
+4. Show the full text to the user, who owns the task. Post it only after they approve it: `srlink project approach <n> --file approach.md`. It becomes a comment on the issue and a Slack line, where the coordinator sees it.
+5. Then work through the roadmap one step at a time, with the user's yes before each next step.
 
 ## Session notes
 
@@ -58,5 +82,6 @@ Run the brief before team work, tell the user about waiting items in one line, a
 | `SRdesk > 401 ...` | `srlink login`, then repeat once |
 | `SRdesk > 403 ...` | The user is not on that project's team. Tell them; the coordinator adds them |
 | `SRdesk > 404 ...` | Wrong project, task number, skill name or milestone title: `srlink project tasks` or `srlink project brief` |
-| `SRdesk > 409 ...` | That move is not allowed in the task's current state (e.g. reviewing work not handed in). Show the inbox again |
+| `SRdesk > 409 post an Approach first (srlink project approach <n>)` | Show the line as is. Write the Approach with the user (above), post it after they approve, then hand in again |
+| `SRdesk > 409 ...` | That move is not allowed in the task's current state (e.g. reviewing work not handed in, claiming a task someone holds). Show the inbox or the pool again |
 | `SRdesk > 500 ...`, `fetch failed` | SRdesk is unreachable. Tell the user, show `srlink log 5`; do not retry in a loop |

@@ -12,6 +12,10 @@
 //    srlink project note "<text>" --topic <t> [p]   save a session note in history/sessions/
 //    srlink project inbox [p]             what waits for me
 //    srlink project tasks [p]             open tasks
+//    srlink project pool [p]              open tasks nobody holds, which anyone may claim
+//    srlink project claim <n> [--due D]   take a task from the pool
+//    srlink project unclaim <n> [--note "..."]   put my task back in the pool
+//    srlink project approach <n> --text "..." | --file a.md   how I will do it (3 KB at most)
 //    srlink project propose <n> --to lucy --due 2026-12-20 [--milestone "M1 ..."]
 //    srlink project decide <n> accept|decline [--due D] [--words "..."]
 //    srlink project submit <n> --file a.md --file b.png [--note "..."]
@@ -23,8 +27,9 @@
 //  other file is PUT first (R2) and sent as its key. Every request
 //  goes through srlink's api()/apiBytes(), so it is in the local log.
 //
-//  Shapes (SRdesk contracts 3 and 5):
-//    Task   { number, title, status, owner, awaiting, due, milestone, url }
+//  Shapes (SRdesk contracts 3, 5, 6 and 11):
+//    Task   { number, title, status, owner, awaiting, due, milestone, points,
+//             sprint, approach, url }   (approach: posted since the latest claim)
 //    Result { task: Task, comment, slack }
 //    Inbox  { me, decide[], review[], redo[], mine[] } of Task
 //    Brief  { project, me, goal, agents, mine, skills: [{ name, description, path }],
@@ -39,6 +44,9 @@ const SMALL = 1024 * 1024;
 const EVERY_MS = 6 * 3600 * 1000;
 const TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.pdf': 'application/pdf', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.zip': 'application/zip' };
 const WAITING = [['decide', 'to decide'], ['review', 'to review'], ['redo', 'to redo']];
+/* SRdesk refuses to take in a task of this many points with no Approach. */
+const APPROACH_FROM_POINTS = 3;
+const APPROACH_MAX = 3 * 1024;
 
 const base = () => String(process.env.SRDESK_URL || 'https://desk.siliconroshi.ai').replace(/\/$/, '');
 const fail = (status, error) => new Error(`SRdesk > ${status} ${error || ''}`.trimEnd());
@@ -65,7 +73,23 @@ async function pick(srlink, f, given) {
   throw new Error(`SRdesk > you are in ${mine.length} projects; add --project ${mine.map((m) => m.project).join('|')}`);
 }
 
-const line = (t) => `  #${t.number} ${t.title}  [${[t.status, t.owner && `owner ${t.owner}`, t.awaiting && `waiting for ${t.awaiting}`, t.due && `due ${t.due}`, t.milestone && `milestone ${t.milestone}`].filter(Boolean).join(', ')}]`;
+const needsApproach = (t) => t.status === 'doing' && t.points >= APPROACH_FROM_POINTS && !t.approach;
+
+const line = (t) => `  #${t.number} ${t.title}  [${[
+  t.status,
+  t.owner && `owner ${t.owner}`,
+  t.awaiting && `waiting for ${t.awaiting}`,
+  t.due && `due ${t.due}`,
+  t.points && `${t.points} point${t.points === 1 ? '' : 's'}`,
+  t.milestone && `milestone ${t.milestone}`,
+  t.sprint && `sprint ${t.sprint}`,
+  needsApproach(t) && 'approach: missing',
+].filter(Boolean).join(', ')}]`;
+
+function poolText(tasks) {
+  if (!tasks.length) return 'SRdesk > the pool is empty: every open task has someone.';
+  return ['SRdesk > open to claim (srlink project claim <n>):', ...tasks.map(line)].join('\n');
+}
 
 function inboxText(b) {
   const groups = [...WAITING, ['mine', 'working on']].filter(([k]) => b[k]?.length);
@@ -108,6 +132,27 @@ async function note(srlink, f) {
 
 const said = (r) => [`SRdesk > ${String(r.comment || '').replace(/\*\*/g, '')}`, `  issue now: ${line(r.task).trim()}`, r.slack && `  Slack: ${r.slack}`].filter(Boolean).join('\n');
 
+/* --text or one --file, trimmed. Over 3 KB is refused here, before anything is sent. */
+function approachText(f) {
+  if (Number(typeof f.text === 'string') + f.file.length !== 1) throw new Error('SRdesk > give the approach once: srlink project approach <n> --text "..." or --file approach.md');
+  const text = (typeof f.text === 'string' ? f.text : fs.readFileSync(f.file[0], 'utf8')).trim();
+  const size = Buffer.byteLength(text);
+  if (!text) throw new Error('SRdesk > the approach is empty: options (free first), cost in money and time, the pick, and the steps.');
+  if (size > APPROACH_MAX) throw new Error(`SRdesk > the approach is ${size} bytes; SRdesk takes ${APPROACH_MAX} (3 KB) at most. Shorten it and send again.`);
+  return text;
+}
+
+/* The body each move sends. submit reads its files after the project is known. */
+const BODY = {
+  propose: (f) => ({ to: f.to, due: f.due, milestone: f.milestone }),
+  decide: (f) => ({ answer: f._[2], due: f.due, words: f.words }),
+  review: (f) => ({ verdict: f._[2], note: f.note }),
+  claim: (f) => ({ due: f.due }),
+  unclaim: (f) => ({ note: f.note }),
+  approach: (f) => ({ text: approachText(f) }),
+};
+const TASK_COMMANDS = [...Object.keys(BODY), 'submit', 'get'];
+
 /* Valid UTF-8 with no NUL byte counts as text. */
 const isText = (data) => !data.includes(0) && Buffer.from(data.toString('utf8')).equals(data);
 
@@ -146,12 +191,11 @@ async function projects(srlink) {
 async function task(srlink, cmd, f) {
   const n = f._[1];
   if (!/^\d+$/.test(String(n))) throw new Error(`SRdesk > which task? Give its number: srlink project ${cmd} <n> ...`);
+  const body = BODY[cmd]?.(f);
   const p = await pick(srlink, f);
   const route = `/api/projects/${p}/tasks/${n}/${cmd}`;
   if (cmd === 'get') return get(srlink, p, n, typeof f.dir === 'string' ? f.dir : path.join('review', n));
-  if (cmd === 'propose') return said(await call(srlink, 'POST', route, { to: f.to, due: f.due, milestone: f.milestone }));
-  if (cmd === 'decide') return said(await call(srlink, 'POST', route, { answer: f._[2], due: f.due, words: f.words }));
-  if (cmd === 'review') return said(await call(srlink, 'POST', route, { verdict: f._[2], note: f.note }));
+  if (body) return said(await call(srlink, 'POST', route, body));
   const notes = [];
   const files = await prepare(srlink, p, n, f.file, notes);
   return [...notes, said(await call(srlink, 'POST', route, { note: f.note, files }))].join('\n');
@@ -166,7 +210,8 @@ async function run(srlink, args) {
   if (cmd === 'note') return note(srlink, f);
   if (cmd === 'inbox') return inboxText(await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/inbox`));
   if (cmd === 'tasks') return (await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/tasks`)).map(line).join('\n') || 'SRdesk > no open tasks.';
-  if (['propose', 'decide', 'submit', 'review', 'get'].includes(cmd)) return task(srlink, cmd, f);
+  if (cmd === 'pool') return poolText(await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/pool`));
+  if (TASK_COMMANDS.includes(cmd)) return task(srlink, cmd, f);
   throw new Error(`SRdesk > unknown command: project ${cmd}. Run "srlink help project".`);
 }
 

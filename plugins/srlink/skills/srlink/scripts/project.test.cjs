@@ -1,7 +1,8 @@
 // ============================================================
 //  project.cjs -- against a fake SRdesk on a random port: what the
 //  user reads, what the server receives, which files are uploaded
-//  first, the brief the AI reads, and the session-start line.
+//  first, the pool, claims and Approaches, the brief the AI reads,
+//  and the session-start line.
 // ============================================================
 'use strict';
 
@@ -200,6 +201,93 @@ test('get: every listed file is downloaded into --dir', async () => {
   assert.deepEqual([...fs.readFileSync(path.join(dir, 'flyer.png'))], [1, 0, 2]);
   assert.equal(fs.readFileSync(path.join(dir, 'plan.md'), 'utf8'), 'hi');
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('inbox and tasks: points, sprint, and "approach: missing" on a doing task of 3+ points with none', async () => {
+  routes['GET /api/projects/reachhomesafe/tasks'] = [200, [
+    { ...TASK, points: 5, sprint: 'S01', approach: false },
+    { ...TASK, points: 3, approach: true },
+    { ...TASK, points: 2, approach: false },
+    { ...TASK, status: 'todo', owner: null, points: 1, approach: false },
+  ]];
+  assert.equal(await project.run(srlink, ['tasks']), [
+    '  #7 Flyer  [doing, owner lucy, due 2026-12-20, 5 points, sprint S01, approach: missing]',
+    '  #7 Flyer  [doing, owner lucy, due 2026-12-20, 3 points]',
+    '  #7 Flyer  [doing, owner lucy, due 2026-12-20, 2 points]',
+    '  #7 Flyer  [todo, due 2026-12-20, 1 point]',
+  ].join('\n'));
+  routes['GET /api/projects/reachhomesafe/inbox'] = [200, { me: 'lucy', decide: [], review: [], redo: [], mine: [{ ...TASK, points: 8, approach: false }] }];
+  assert.match(await project.run(srlink, ['inbox']), /working on:\n {2}#7 Flyer {2}\[doing, owner lucy, due 2026-12-20, 8 points, approach: missing\]$/);
+});
+
+const OPEN = { number: 12, title: 'Volunteer form', status: 'todo', owner: null, awaiting: null, due: null, milestone: 'M1 Formal footing', points: 3, sprint: 'S02', approach: false, url: 'https://github.com/x/y/issues/12' };
+
+test('pool: claimable tasks in the server order with points, milestone and sprint; an empty pool says so', async () => {
+  routes['GET /api/projects/reachhomesafe/pool'] = [200, [OPEN, { ...OPEN, number: 15, title: 'Logo', points: null, milestone: null, sprint: 'future' }]];
+  assert.equal(await project.run(srlink, ['pool']), [
+    'SRdesk > open to claim (srlink project claim <n>):',
+    '  #12 Volunteer form  [todo, 3 points, milestone M1 Formal footing, sprint S02]',
+    '  #15 Logo  [todo, sprint future]',
+  ].join('\n'));
+  routes['GET /api/projects'] = [200, [...ONE, { project: 'srhome', repo: 'a/b', me: 'lucy' }]];
+  routes['GET /api/projects/srhome/pool'] = [200, []];
+  assert.equal(await project.run(srlink, ['pool', 'srhome']), 'SRdesk > the pool is empty: every open task has someone.');
+});
+
+test('claim and unclaim: the bodies SRdesk receives and the task line after the move', async () => {
+  const claimed = { ...OPEN, status: 'doing', owner: 'lucy', due: '2026-12-18' };
+  routes['POST /api/projects/reachhomesafe/tasks/12/claim'] = [200, { task: claimed, comment: '**Lucy\'s secretary (AI):** Lucy claims it from the pool, due 2026-12-18.', slack: 'https://slack.example/p2' }];
+  assert.equal(await project.run(srlink, ['claim', '12', '--due', '2026-12-18']), [
+    'SRdesk > Lucy\'s secretary (AI): Lucy claims it from the pool, due 2026-12-18.',
+    '  issue now: #12 Volunteer form  [doing, owner lucy, due 2026-12-18, 3 points, milestone M1 Formal footing, sprint S02, approach: missing]',
+    '  Slack: https://slack.example/p2',
+  ].join('\n'));
+  assert.deepEqual(json('POST', '/api/projects/reachhomesafe/tasks/12/claim'), { due: '2026-12-18' });
+  seen = [];
+  await project.run(srlink, ['claim', '12']);
+  assert.deepEqual(json('POST', '/api/projects/reachhomesafe/tasks/12/claim'), {});
+
+  routes['POST /api/projects/reachhomesafe/tasks/12/unclaim'] = [200, { task: OPEN, comment: 'Lucy puts it back in the pool.', slack: null }];
+  assert.equal(await project.run(srlink, ['unclaim', '12', '--note', 'no time this week']), 'SRdesk > Lucy puts it back in the pool.\n  issue now: #12 Volunteer form  [todo, 3 points, milestone M1 Formal footing, sprint S02]');
+  assert.deepEqual(json('POST', '/api/projects/reachhomesafe/tasks/12/unclaim'), { note: 'no time this week' });
+
+  routes['POST /api/projects/reachhomesafe/tasks/12/claim'] = [409, { error: 'lucy cannot claim #12 now (status doing, owner daisy, awaiting nobody)' }];
+  await assert.rejects(project.run(srlink, ['claim', '12']), { message: 'SRdesk > 409 lucy cannot claim #12 now (status doing, owner daisy, awaiting nobody)' });
+});
+
+test('approach: --text or --file, trimmed, sent as { text }; over 3 KB or given twice is refused before any request', async () => {
+  const done = { ...OPEN, status: 'doing', owner: 'lucy', due: '2026-12-18', approach: true };
+  routes['POST /api/projects/reachhomesafe/tasks/12/approach'] = [200, { task: done, comment: '**Lucy\'s secretary (AI):** Approach\n\nGoogle Forms, free.', slack: 'https://slack.example/p3' }];
+  assert.equal(await project.run(srlink, ['approach', '12', '--text', '  Google Forms, free.\n']), [
+    'SRdesk > Lucy\'s secretary (AI): Approach\n\nGoogle Forms, free.',
+    '  issue now: #12 Volunteer form  [doing, owner lucy, due 2026-12-18, 3 points, milestone M1 Formal footing, sprint S02]',
+    '  Slack: https://slack.example/p3',
+  ].join('\n'));
+  assert.deepEqual(json('POST', '/api/projects/reachhomesafe/tasks/12/approach'), { text: 'Google Forms, free.' });
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'srlink-approach-'));
+  const ok = path.join(dir, 'approach.md');
+  const big = path.join(dir, 'big.md');
+  const exact = 'é'.repeat(1536);
+  fs.writeFileSync(ok, `${exact}\n`);
+  fs.writeFileSync(big, `${exact}a`);
+  seen = [];
+  await project.run(srlink, ['approach', '12', '--file', ok]);
+  assert.deepEqual(json('POST', '/api/projects/reachhomesafe/tasks/12/approach'), { text: exact });
+
+  seen = [];
+  await assert.rejects(project.run(srlink, ['approach', '12', '--file', big]), { message: 'SRdesk > the approach is 3073 bytes; SRdesk takes 3072 (3 KB) at most. Shorten it and send again.' });
+  await assert.rejects(project.run(srlink, ['approach', '12', '--text', 'a', '--file', ok]), /give the approach once/);
+  await assert.rejects(project.run(srlink, ['approach', '12']), /give the approach once/);
+  await assert.rejects(project.run(srlink, ['approach', '12', '--text', '   ']), /the approach is empty/);
+  assert.equal(seen.length, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('submit: a task of 3+ points with no Approach gets the server\'s 409 hint as is', async () => {
+  routes['POST /api/projects/reachhomesafe/tasks/12/submit'] = [409, { error: 'post an Approach first (srlink project approach 12)' }];
+  await assert.rejects(project.run(srlink, ['submit', '12', '--note', 'done']), { message: 'SRdesk > 409 post an Approach first (srlink project approach 12)' });
+  assert.deepEqual(json('POST', '/api/projects/reachhomesafe/tasks/12/submit'), { note: 'done', files: [] });
 });
 
 test('errors: the status and the server error, one line', async () => {
