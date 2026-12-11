@@ -34,6 +34,8 @@
 //    node srlink.cjs found <postId> <personId> <platform> <handle>   (old name: claim)
 //    node srlink.cjs project [brief|skill|note|inbox|tasks|propose|decide|submit|review|get ...]   team projects on SRdesk (project.cjs)
 //    node srlink.cjs log [N]                     last N server requests (~/.srlink/logs)
+//    node srlink.cjs sentinel [scan [--days 30]]  what the privacy sentinel caught (sentinel-srlink.cjs)
+//    --sentinel-ok <rule>  (any command) send once although the sentinel would block <rule>
 //    node srlink.cjs web [install|uninstall|status]   the whole log in a browser (port 12108, this computer only)
 //    node srlink.cjs clipboard                   print the clipboard (macOS, Windows, Linux)
 //    node srlink.cjs setup | update              install the skill in every AI here (install.cjs)
@@ -49,6 +51,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const log = require('./log.cjs');
+const sentinel = require('./sentinel-srlink.cjs');
 const agentName = log.agentName;
 const { openUrl, clipboard } = require('./platform.cjs');
 
@@ -126,11 +129,24 @@ const VERSION = (() => {
   return 'dev';
 })();
 
-/* The ONE door to the server: every request is logged (log.cjs) and
- * carries a request id + user-agent the server's logs can be searched by.
- * `read` turns the reply into data; `payload` is what goes on the wire. */
-async function send(method, route, token, base, { type, payload, sent, read }) {
+/* The sentinel (sentinel-srlink.cjs) reads what is about to leave: the
+ * URL and `scan` (the body, or a text file's bytes). A block stops the
+ * request here; its log line says so and nothing is sent. */
+function screen(entry, route, scan) {
+  const hits = [...sentinel.check(route, 'url'), ...sentinel.check(scan)];
+  try { return sentinel.guard(hits, { rid: entry.rid, method: entry.method, path: sentinel.scrub(route.split('?')[0]) }); }
+  catch (e) { log.record({ ...entry, sentinel: e.hits, error: 'blocked by SRlink sentinel' }); throw e; }
+}
+
+/* The ONE door to the server: every request is checked by the sentinel,
+ * logged (log.cjs, private values masked) and carries a request id +
+ * user-agent the server's logs can be searched by. `read` turns the
+ * reply into data; `payload` is what goes on the wire. */
+async function send(method, route, token, base, { type, payload, sent, read, scan = sent }) {
   const rid = require('crypto').randomUUID().slice(0, 8);
+  const entry = { rid, method, url: sentinel.scrub(base + route), sent: sentinel.scrub(sent) };
+  const hits = screen(entry, route, scan);
+  if (hits.length) entry.sentinel = hits;
   const headers = {
     'content-type': type,
     'user-agent': `srlink/${VERSION} (${process.platform}; ${agentName()})`,
@@ -138,11 +154,10 @@ async function send(method, route, token, base, { type, payload, sent, read }) {
   };
   if (token) headers.authorization = `Bearer ${token}`;
   const started = Date.now();
-  const entry = { rid, method, url: base + route, sent };
   try {
     const res = await fetch(base + route, { method, headers, body: payload });
     const data = await read(res);
-    log.record({ ...entry, status: res.status, ms: Date.now() - started, got: Buffer.isBuffer(data) ? { bytes: data.length } : data });
+    log.record({ ...entry, status: res.status, ms: Date.now() - started, got: Buffer.isBuffer(data) ? { bytes: data.length } : sentinel.scrub(data) });
     return { ok: res.ok, status: res.status, data };
   } catch (e) {
     log.record({ ...entry, ms: Date.now() - started, error: e.cause?.code || e.message });
@@ -158,10 +173,12 @@ function api(method, route, body, token, base = serverUrl()) {
 
 /* Raw bytes: a file PUT up (file = { bytes, type }) or GET down. A
  * JSON reply (a result or an error) is parsed; anything else comes
- * back as a Buffer. The log keeps only the sizes. */
+ * back as a Buffer. The log keeps only the sizes; the sentinel reads
+ * a text file whole and a binary not at all (its name is in the URL). */
 function apiBytes(method, route, file, token, base = serverUrl()) {
   const read = async (res) => ((res.headers.get('content-type') || '').includes('json') ? readJson(res) : Buffer.from(await res.arrayBuffer()));
-  return send(method, route, token, base, { type: file?.type || 'application/octet-stream', payload: file?.bytes, sent: file && { bytes: file.bytes.length }, read });
+  const scan = file && sentinel.isText(file.bytes) ? file.bytes.toString('utf8') : undefined;
+  return send(method, route, token, base, { type: file?.type || 'application/octet-stream', payload: file?.bytes, sent: file && { bytes: file.bytes.length }, read, scan });
 }
 
 function authed() {
@@ -362,7 +379,8 @@ function flags(argv) {
 }
 
 async function main() {
-  const [cmd, ...rest] = process.argv.slice(2);
+  const [cmd, ...argv] = process.argv.slice(2);
+  const rest = sentinel.takeOk(argv);
   /* help first: no login, no network (help.cjs) */
   if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') return console.log(require('./help.cjs').help(rest[0]));
   if (rest.includes('--help') || rest.includes('-h')) return console.log(require('./help.cjs').help(cmd));
@@ -414,6 +432,7 @@ async function main() {
   if (cmd === 'match') return require('./match.cjs').run(rest);
   if (cmd === 'found' || cmd === 'claim') return require('./match.cjs').run(['claim', ...f._]);
   if (cmd === 'log') return console.log(log.tail(Number(f._[0]) || 20));
+  if (cmd === 'sentinel') return console.log(sentinel.run(f));
   if (cmd === 'web') { const out = await require('./web.cjs').run(f._); if (out) console.log(out); return; }
   if (cmd === 'clipboard') return console.log(clipboard());
   if (cmd === 'setup' || cmd === 'update') return console.log(require('./install.cjs').run([cmd]));

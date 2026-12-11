@@ -36,6 +36,7 @@ Read the reference named in the last column before the first command of that kin
 | "update my intro", the weekly intro note at session start | `srlink intro`, then `srlink intro --set "<text>"` or `srlink intro --keep` | [automation](references/automation.md) |
 | "is it on SRlink?", something went wrong | `srlink mine`, then `srlink log 20` | [log](references/log.md) |
 | "show me my SRlink log", "what did SRlink send?" | `srlink web` (opens the local log page, port 12108) | [log](references/log.md) |
+| "did anything private leak?", sentinel, "SRlink sentinel: N blocked ..." at session start, a `SRlink sentinel >` line | `srlink sentinel`; `srlink sentinel scan` for what already went out | [sentinel](references/sentinel.md) |
 | "which platforms should my followers comment on?", only LinkedIn and YouTube | `srlink ask linkedin youtube` (`srlink ask` shows it, `srlink ask all` resets); followers' feeds and alerts then show only those links | — |
 | project goal / team instructions / skills, the "SRdesk: ... brief" line at session start, before any work on a team project | `srlink project brief`, then follow it; `srlink project skill <name>` for a shared skill | [project](references/project.md) |
 | team tasks, "what do I need to decide / review?", the "SRdesk: ... has N to decide" line at session start, accept or decline a task, hand in work, review someone's work | `srlink project inbox`, then `srlink project decide / submit / review <n> ...` after the user says what they want | [project](references/project.md) |
@@ -74,6 +75,8 @@ Commands print JSON (`share`, `feed`, `mine`, `mark`, `observed`, `handles`) or 
 | `... failed: 404 not_found / not_your_post` | Wrong post id or link: check `srlink mine` / `srlink feed` |
 | `... failed: 503 unavailable`, `fetch failed` | SRlink is unreachable. Tell the user, show `srlink log 5`; do not retry in a loop |
 | `reading the clipboard is not supported` | Ask the user to paste the link |
+| `SRlink sentinel > blocked: <rule> in <field> ...` | Nothing was sent. Show the user the lines; rerun with `--sentinel-ok <rule>` only after the user says it is safe ([sentinel](references/sentinel.md)) |
+| `SRlink sentinel > warning: ...` | It was sent. Tell the user in one line, as printed |
 
 A `share` reply is read, not assumed: `{"id":N}` new card, `"merged":true` added to a card, `"existing":true` already there, `"existing":true,"deleted":true` the user deleted it before and it was NOT registered.
 

@@ -30,6 +30,7 @@ In more than one project, add `--project <name>` (the error lists the names). `b
 - Decide, submit and review only after the user says so for that task. Put their own words in `--words` or `--note`; do not write them for the user.
 - Before a review, `srlink project get <n>` and read the files with the user.
 - Text files up to 1 MB go into the repo; anything bigger, and every picture, PDF or video, is uploaded to SRdesk storage first (the command prints `uploaded <name>`).
+- Before the first request of `submit` or `note`, the privacy sentinel reads the note and every file (text whole, pictures and other binaries by name). A `SRlink sentinel > blocked: ...` line means nothing was sent; see [sentinel](sentinel.md).
 - Every reply starts with `SRdesk >`. Show it as printed, including the Slack link.
 
 ## Session notes

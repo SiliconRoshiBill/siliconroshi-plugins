@@ -21,7 +21,9 @@
 //  --project p may be left out when the user is in one project.
 //  Text files up to 1 MB go inline (they land in the repo); any
 //  other file is PUT first (R2) and sent as its key. Every request
-//  goes through srlink's api()/apiBytes(), so it is in the local log.
+//  goes through srlink's api()/apiBytes(), so it is in the local log
+//  and read by the privacy sentinel; submit and note are read whole
+//  before the first request (sentinel-srlink.cjs).
 //
 //  Shapes (SRdesk contracts 3 and 5):
 //    Task   { number, title, status, owner, awaiting, due, milestone, url }
@@ -34,6 +36,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const sentinel = require('./sentinel-srlink.cjs');
 
 const SMALL = 1024 * 1024;
 const EVERY_MS = 6 * 3600 * 1000;
@@ -108,8 +111,20 @@ async function note(srlink, f) {
 
 const said = (r) => [`SRdesk > ${String(r.comment || '').replace(/\*\*/g, '')}`, `  issue now: ${line(r.task).trim()}`, r.slack && `  Slack: ${r.slack}`].filter(Boolean).join('\n');
 
-/* Valid UTF-8 with no NUL byte counts as text. */
-const isText = (data) => !data.includes(0) && Buffer.from(data.toString('utf8')).equals(data);
+const isText = sentinel.isText;
+
+/* The sentinel reads everything a hand-in or a note will send (text
+ * files whole, binaries by name) before the first request, so a block
+ * in the last file never leaves the first ones uploaded. */
+function prescan(cmd, words, files = []) {
+  const hits = [...sentinel.check(words, 'note')];
+  for (const file of files) {
+    const data = fs.readFileSync(file);
+    const name = path.basename(file);
+    hits.push(...sentinel.check(name, 'file name'), ...(isText(data) ? sentinel.check(data.toString('utf8'), name) : []));
+  }
+  sentinel.precheck(hits, { method: 'FILES', path: `project ${cmd}` });
+}
 
 /* Small text inline; everything else uploaded first. `notes` gets one line per upload. */
 async function prepare(srlink, p, n, files, notes) {
@@ -163,7 +178,8 @@ async function run(srlink, args) {
   if (!cmd) return projects(srlink);
   if (cmd === 'brief') return briefText(await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/brief`));
   if (cmd === 'skill') return skill(srlink, f);
-  if (cmd === 'note') return note(srlink, f);
+  if (cmd === 'note') { prescan('note', f._[1]); return note(srlink, f); }
+  if (cmd === 'submit') prescan('submit', f.note, f.file);
   if (cmd === 'inbox') return inboxText(await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/inbox`));
   if (cmd === 'tasks') return (await call(srlink, 'GET', `/api/projects/${await pick(srlink, f, f._[1])}/tasks`)).map(line).join('\n') || 'SRdesk > no open tasks.';
   if (['propose', 'decide', 'submit', 'review', 'get'].includes(cmd)) return task(srlink, cmd, f);

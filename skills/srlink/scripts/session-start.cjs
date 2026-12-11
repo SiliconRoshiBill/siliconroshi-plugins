@@ -11,6 +11,8 @@
 //  published by hand on LinkedIn / X (own-posts.cjs).
 //  Every 6 hours at most, one line per SRdesk project: what waits
 //  for the user, if anything, and the brief to read (project.cjs).
+//  One line when the privacy sentinel blocked or warned since the
+//  last session (sentinel-srlink.cjs).
 //  Also turns the background check on for a logged-in user who never
 //  had it (sync.cjs ensureScheduled), refreshes the skill copy other
 //  AIs link to (install.cjs), and once a day looks for a newer SRlink
@@ -41,8 +43,9 @@ async function note() {
   let own = [];
   own = await require('./own-posts.cjs').reminder(srlink, path.join(__dirname, 'srlink.cjs')).catch(() => []);
   const project = await require('./project.cjs').reminder(srlink).catch(() => []);
+  const caught = (() => { try { return require('./sentinel-srlink.cjs').reminder(srlink); } catch { return []; } })();
   const first = [upgrade, scheduled && `SRlink: ${scheduled} Tell the user in one line.`].filter(Boolean);
-  const lines = [...first, ...await reminders(), ...intro, ...own, ...project];
+  const lines = [...first, ...caught, ...await reminders(), ...intro, ...own, ...project];
   return lines.length ? lines.join('\n') : null;
 }
 

@@ -9,9 +9,12 @@
 //    node srlink.cjs web install      keep it running (macOS launchd)
 //    node srlink.cjs web uninstall | status
 //
-//  Self-contained (Node built-ins + web-page.cjs only): `install`
-//  copies both files to ~/.srlink/web/, so plugin upgrades that move
-//  the plugin folder never break the running page.
+//  Lines where the privacy sentinel found something (recorded when
+//  sent, or found now by its rules) carry a red mark and a filter.
+//
+//  Self-contained (Node built-ins, web-page.cjs and the two sentinel
+//  files only): `install` copies them to ~/.srlink/web/, so plugin
+//  upgrades that move the plugin folder never break the running page.
 // ============================================================
 
 const fs = require('fs');
@@ -19,6 +22,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const { execFileSync, spawn } = require('child_process');
+const sentinel = require('./sentinel-srlink.cjs');
 
 const PORT = Number(process.env.SRLINK_WEB_PORT) || 12108;
 const HOME = () => process.env.SRLINK_HOME || path.join(os.homedir(), '.srlink');
@@ -30,7 +34,8 @@ const MAX_ROWS = 500;
 /* ------------------------------------------------------------
  *  Reading the log files. One day = one file; logs/ wins over
  *  archive/ for the same day. Parsed files are cached by
- *  mtime + size, so a page refresh re-reads only today.
+ *  mtime + size, so a page refresh re-reads only today. Each line
+ *  gets `sentinel` (its hits) when the sentinel finds any.
  * ------------------------------------------------------------ */
 function dayFiles() {
   const out = new Map();
@@ -52,9 +57,10 @@ function readDay(day) {
   const key = `${st.mtimeMs}:${st.size}`;
   const hit = cache.get(file);
   if (hit && hit.key === key) return hit.entries;
+  const allow = sentinel.allow();
   const entries = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => {
     try { return JSON.parse(l); } catch { return { error: 'unreadable line', raw: l.slice(0, 500) }; }
-  });
+  }).map((e) => { const hits = e.raw ? [] : sentinel.lineHits(e, allow); return hits.length ? { ...e, sentinel: hits } : e; });
   cache.set(file, { key, entries });
   return entries;
 }
@@ -65,11 +71,13 @@ const routeOf = (url) => { try { return new URL(url).pathname; } catch { return 
 /* One table row: everything but the bodies. */
 function row(day, e, n) {
   return { day, n, local: e.local || e.ts || '', via: e.via || '', agent: e.agent || '', method: e.method || '',
-    path: routeOf(e.url), status: e.status ?? null, ms: e.ms ?? null, rid: e.rid || '', error: e.error || '' };
+    path: routeOf(e.url), status: e.status ?? null, ms: e.ms ?? null, rid: e.rid || '', error: e.error || '',
+    sentinel: [...new Set((e.sentinel || []).map((h) => h.rule))] };
 }
 
 function matches(e, f) {
   if (f.errors && !failed(e)) return false;
+  if (f.sentinel && !e.sentinel) return false;
   if (f.via && e.via !== f.via) return false;
   if (f.agent && (e.agent || '') !== f.agent) return false;
   return !f.q || JSON.stringify(e).toLowerCase().includes(f.q);
@@ -86,7 +94,8 @@ function days() {
 }
 
 function filters(params) {
-  return { q: (params.get('q') || '').toLowerCase(), via: params.get('via') || '', agent: params.get('agent') || '', errors: params.get('errors') === '1' };
+  return { q: (params.get('q') || '').toLowerCase(), via: params.get('via') || '', agent: params.get('agent') || '',
+    errors: params.get('errors') === '1', sentinel: params.get('sentinel') === '1' };
 }
 
 /* Rows of one day, or of every day (newest first) when day is "all". */
@@ -102,12 +111,13 @@ function rows(day, params) {
   return { rows: out, capped: out.length >= MAX_ROWS };
 }
 
-/* The names in the filter menus. */
+/* The names in the filter menus, and how many lines the sentinel marked. */
 function facets() {
   const via = new Set(), agent = new Set();
-  for (const d of dayFiles().keys()) for (const e of readDay(d)) { via.add(e.via || ''); agent.add(e.agent || ''); }
+  let marked = 0;
+  for (const d of dayFiles().keys()) for (const e of readDay(d)) { via.add(e.via || ''); agent.add(e.agent || ''); marked += e.sentinel ? 1 : 0; }
   const clean = (s) => [...s].filter(Boolean).sort();
-  return { via: clean(via), agent: clean(agent), home: HOME() };
+  return { via: clean(via), agent: clean(agent), sentinel: marked, home: HOME() };
 }
 
 /* ------------------------------------------------------------
@@ -176,11 +186,11 @@ function openBrowser(url) {
   try { spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true }).unref(); } catch { /* the URL is printed anyway */ }
 }
 
-/* The copy launchd runs: two self-contained files. */
+/* The copy launchd runs: four files that need nothing else. */
 const COPY = () => path.join(HOME(), 'web');
 function copySelf() {
   fs.mkdirSync(COPY(), { recursive: true, mode: 0o700 });
-  for (const f of ['web.cjs', 'web-page.cjs']) fs.copyFileSync(path.join(__dirname, f), path.join(COPY(), f));
+  for (const f of ['web.cjs', 'web-page.cjs', 'sentinel.cjs', 'sentinel-srlink.cjs']) fs.copyFileSync(path.join(__dirname, f), path.join(COPY(), f));
   return path.join(COPY(), 'web.cjs');
 }
 
@@ -241,4 +251,4 @@ async function run(args = []) {
 
 if (require.main === module && process.argv.includes('--serve')) serve();
 
-module.exports = { run, serve, handle, days, rows, readDay, dayFiles, plistXml, PORT };
+module.exports = { run, serve, handle, days, rows, readDay, dayFiles, routeOf, facets, plistXml, PORT };

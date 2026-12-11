@@ -14,7 +14,9 @@
 //            via     which entry point: "srlink share", "hook", "sync"...
 //            agent   which AI ran it: "Claude Code", "Codex"...
 //            method, url, sent (body), status, ms, got (reply) | error
-//          Tokens, device codes and passwords are never written.
+//            sentinel  what the privacy sentinel found (masked)
+//          Tokens, device codes and passwords are never written; the
+//          sentinel masks private values in url, sent and got (srlink.cjs).
 //
 //  Read:   node srlink.cjs log [N]     last N lines, human-readable
 //
@@ -84,4 +86,4 @@ function tail(n = 20) {
   return [`${dir}`, ...lines.map(row)].join('\n');
 }
 
-module.exports = { record, tail, redact, logDir, agentName };
+module.exports = { record, tail, redact, logDir, agentName, via };

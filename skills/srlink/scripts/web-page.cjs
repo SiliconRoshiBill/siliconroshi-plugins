@@ -45,6 +45,8 @@ tr.sel td{background:var(--soft)}
 .detail h3{font-size:13px;margin:12px 0 6px;color:var(--muted)}
 pre{margin:0;background:var(--code);border:1px solid var(--line);border-radius:6px;padding:10px 12px;overflow:auto;max-height:420px;font:12.5px/1.55 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word}
 .empty{color:var(--muted);padding:30px;text-align:center}
+tr.hit td:first-child{box-shadow:inset 4px 0 0 var(--red)}
+.sn{color:var(--red);font-weight:600;white-space:normal}
 @media (max-width:760px){.wrap{grid-template-columns:1fr}nav{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line);display:flex;overflow-x:auto}nav a{border-left:0;border-bottom:3px solid transparent;white-space:nowrap}nav a.on{border-bottom-color:var(--blue)}}
 `;
 
@@ -52,19 +54,19 @@ const WORDS = {
   zh: { title: 'SRlink 本地记录', all: '全部日子', search: '搜索：帖子标题、名字、地址、编号……', via: '全部命令', agent: '全部 AI',
     errors: '只看出错', lang: 'EN', time: '时间', cmd: '命令', ai: 'AI', req: '请求', st: '结果', ms: '耗时', rid: '编号',
     rows: (n, c) => `${n} 条${c ? '(只显示最新 500 条，请缩小范围)' : ''}`, none: '没有记录', sent: '发出去的', got: '收回来的',
-    url: '地址', when: '时间', err: '错误', pick: '点一行看详情', day: (d, n, e) => `${d} · ${n} 次往来${e ? ` · ${e} 次出错` : ''}`,
+    url: '地址', when: '时间', err: '错误', pick: '点一行看详情', sn: '隐私哨兵', snOnly: (n) => `只看隐私哨兵 (${n})`, snFound: '隐私哨兵发现的(已遮住)', day: (d, n, e) => `${d} · ${n} 次往来${e ? ` · ${e} 次出错` : ''}`,
     note: '只在这台电脑上，只能看，登录凭证从不记录。' },
   en: { title: 'SRlink local log', all: 'All days', search: 'Search: post title, name, URL, request id...', via: 'All commands', agent: 'All AIs',
     errors: 'Errors only', lang: '中文', time: 'Time', cmd: 'Command', ai: 'AI', req: 'Request', st: 'Result', ms: 'ms', rid: 'Request id',
     rows: (n, c) => `${n} rows${c ? ' (newest 500 only; narrow the search)' : ''}`, none: 'Nothing here', sent: 'Sent', got: 'Received',
-    url: 'URL', when: 'When', err: 'Error', pick: 'Click a row to see the full exchange', day: (d, n, e) => `${d} · ${n} requests${e ? ` · ${e} errors` : ''}`,
+    url: 'URL', when: 'When', err: 'Error', pick: 'Click a row to see the full exchange', sn: 'Sentinel', snOnly: (n) => `Sentinel only (${n})`, snFound: 'What the sentinel found (masked)', day: (d, n, e) => `${d} · ${n} requests${e ? ` · ${e} errors` : ''}`,
     note: 'This computer only, read-only; tokens are never logged.' },
 };
 
 const SCRIPT = `
 const WORDS = __WORDS__;
 let lang = localStorage.getItem('srlink-lang') || (navigator.language.startsWith('zh') ? 'zh' : 'en');
-const S = { day: null, q: '', via: '', agent: '', errors: false, sel: null };
+const S = { day: null, q: '', via: '', agent: '', errors: false, sentinel: false, marked: 0, sel: null };
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 const get = (u) => fetch(u).then((r) => r.json());
@@ -74,6 +76,7 @@ const show = (v) => (typeof v === 'string' ? v : JSON.stringify(v ?? null, null,
 function words() {
   document.title = w().title; $('t').textContent = w().title; $('lang').textContent = w().lang;
   $('q').placeholder = w().search; $('errl').textContent = w().errors; $('note').textContent = w().note;
+  $('snl').textContent = w().snOnly(S.marked);
   $('via').options[0].textContent = w().via; $('agent').options[0].textContent = w().agent;
 }
 
@@ -94,7 +97,7 @@ async function loadDays() {
 
 async function loadFacets() {
   const f = await get('/api/facets');
-  $('home').textContent = f.home;
+  $('home').textContent = f.home; S.marked = f.sentinel; $('snl').textContent = w().snOnly(S.marked);
   for (const k of ['via', 'agent']) {
     const sel = $(k); const keep = sel.options[0]; sel.replaceChildren(keep);
     f[k].forEach((v) => sel.append(el('option', '', v)));
@@ -102,16 +105,16 @@ async function loadFacets() {
 }
 
 async function loadRows() {
-  const p = new URLSearchParams({ q: S.q, via: S.via, agent: S.agent, errors: S.errors ? '1' : '' });
+  const p = new URLSearchParams({ q: S.q, via: S.via, agent: S.agent, errors: S.errors ? '1' : '', sentinel: S.sentinel ? '1' : '' });
   const { rows, capped } = await get('/api/day/' + S.day + '?' + p);
   $('sum').textContent = w().rows(rows.length, capped);
-  const head = el('tr'); [w().time, w().cmd, w().ai, w().req, w().st, w().ms, w().rid].forEach((h) => head.append(el('th', '', h)));
+  const head = el('tr'); [w().time, w().cmd, w().ai, w().req, w().st, w().sn, w().ms, w().rid].forEach((h) => head.append(el('th', '', h)));
   const body = rows.map((r) => {
-    const tr = el('tr', 'r' + (S.sel && S.sel.day === r.day && S.sel.n === r.n ? ' sel' : ''));
+    const tr = el('tr', 'r' + (r.sentinel.length ? ' hit' : '') + (S.sel && S.sel.day === r.day && S.sel.n === r.n ? ' sel' : ''));
     const when = S.day === 'all' ? r.day + ' ' + clock(r.local) : clock(r.local);
     const st = r.error ? 'ERROR ' + r.error : String(r.status ?? '');
     const bad = r.error || r.status >= 400;
-    [[when], [r.via], [r.agent], [(r.method + ' ' + r.path).trim(), 'p'], [st, bad ? 'bad' : 'ok'], [r.ms ?? ''], [r.rid]]
+    [[when], [r.via], [r.agent], [(r.method + ' ' + r.path).trim(), 'p'], [st, bad ? 'bad' : 'ok'], [r.sentinel.join(', '), 'sn'], [r.ms ?? ''], [r.rid]]
       .forEach(([v, c]) => tr.append(el('td', c || '', String(v))));
     tr.onclick = () => { S.sel = { day: r.day, n: r.n }; loadRows(); loadEntry(); };
     return tr;
@@ -129,6 +132,7 @@ async function loadEntry() {
   const kv = el('div', 'kv');
   [[w().when, e.local || e.ts], [w().cmd, e.via], [w().ai, e.agent], [w().st, e.error ? 'ERROR ' + e.error : e.status], [w().ms, e.ms], [w().rid, e.rid]]
     .forEach(([k, v]) => { if (v !== undefined && v !== '') { kv.append(el('b', '', k), el('span', '', String(v))); } });
+  if (e.sentinel) box.append(el('h3', '', w().snFound), ...e.sentinel.map((h) => el('div', 'sn', [h.level, h.rule, h.field, '"' + h.masked + '"', h.action || ''].join('  '))));
   box.append(kv, el('h3', '', w().sent), el('pre', '', show(e.sent)), el('h3', '', w().got), el('pre', '', show(e.got ?? e.raw)));
   box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
@@ -138,6 +142,7 @@ $('q').oninput = (ev) => { clearTimeout(timer); timer = setTimeout(() => { S.q =
 $('via').onchange = (ev) => { S.via = ev.target.value; loadRows(); };
 $('agent').onchange = (ev) => { S.agent = ev.target.value; loadRows(); };
 $('err').onchange = (ev) => { S.errors = ev.target.checked; loadRows(); };
+$('sn').onchange = (ev) => { S.sentinel = ev.target.checked; loadRows(); };
 $('lang').onclick = () => { lang = lang === 'zh' ? 'en' : 'zh'; localStorage.setItem('srlink-lang', lang); words(); loadDays(); if (S.day) loadRows(); if (S.sel) loadEntry(); };
 words(); loadFacets(); loadDays();
 `;
@@ -149,7 +154,8 @@ function html() {
 <header><h1 id="t"></h1><span class="home" id="home"></span><span class="sp"></span><span class="home" id="note"></span><button id="lang"></button></header>
 <div class="wrap"><nav id="days"></nav><main>
 <div class="bar"><input type="search" id="q"><select id="via"><option value=""></option></select><select id="agent"><option value=""></option></select>
-<label><input type="checkbox" id="err"> <span id="errl"></span></label></div>
+<label><input type="checkbox" id="err"> <span id="errl"></span></label>
+<label class="sn"><input type="checkbox" id="sn"> <span id="snl"></span></label></div>
 <div class="sum" id="sum"></div><div id="rows"></div><div class="detail" id="detail"></div>
 </main></div><script>${script}</script></body></html>`;
 }

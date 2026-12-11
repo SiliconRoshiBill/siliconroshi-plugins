@@ -26,7 +26,7 @@ check "frontmatter: description" grep -qE '^description: ' "$skill"
 check "skill: script path"       grep -qF 'scripts/srlink.cjs' "$skill"
 check "skill: Claude plugin root" grep -qF '${CLAUDE_PLUGIN_ROOT}/skills/srlink' "$skill"
 check "skill: auto-share default on, documents off" grep -qF 'srlink auto-share off' "$skill"
-for ref in setup publish feed automation log project; do
+for ref in setup publish feed automation log project sentinel; do
   check "skill: references/$ref.md linked" grep -qF "references/$ref.md" "$skill"
   check "skill: references/$ref.md exists" test -s "skills/srlink/references/$ref.md"
 done
@@ -37,6 +37,7 @@ done
 check "hook: uses plugin root"   grep -qF '${CLAUDE_PLUGIN_ROOT}/skills/srlink/scripts/hook.cjs' hooks/hooks.json
 check "hook: auto-share gate"     grep -qF 'cfg.autoShare !== true' skills/srlink/scripts/hook.cjs
 check "comments only: no like reporting" absent '\-\-like |mark <postId> liked'
+check "sentinel: core needs no SRlink file" bash -c '! grep -qE "require\\(.\\./(srlink|log|web|sentinel-srlink)" skills/srlink/scripts/sentinel.cjs'
 check "cli: production default"  grep -qF "'https://www.siliconroshi.ai'" skills/srlink/scripts/srlink.cjs
 check "json: plugin.json"        node -e 'JSON.parse(require("fs").readFileSync(".claude-plugin/plugin.json"))'
 check "json: hooks.json"         node -e 'JSON.parse(require("fs").readFileSync("hooks/hooks.json"))'
