@@ -2,7 +2,7 @@
 
 Read before the first `srlink project` command. Commands below are `srlink <command>` = `node <skill folder>/scripts/srlink.cjs <command>`.
 
-A team's tasks are the GitHub issues of its project repo. The repo also holds the project brain: `PROJECT.md` (goal), GitHub milestones, `AGENTS.md` (instructions for every agent), `agents/<name>.md` (one person's agent), `skills/<skill>/SKILL.md` (shared skills) and `history/` (Slack days and session notes). SRdesk (`desk.siliconroshi.ai`) reads and writes all of it for the user, posts in the team's Slack thread, and keeps big files. The user's SRlink login is who they are; SRdesk finds them in the project's team list.
+A team's tasks are the GitHub issues of its project repo. The repo also holds the project brain: `PROJECT.md` (goal), GitHub milestones, `AGENTS.md` (instructions for every agent), `agents/<name>.md` (one person's agent), `skills/<skill>/SKILL.md` (shared skills) and `history/` (Slack days and session notes). SRdesk (`crew.siliconroshi.ai`) reads and writes all of it for the user, posts in the team's Slack thread, and keeps big files. The user's SRlink login is who they are; SRdesk finds them in the project's team list.
 
 ## Commands
 
