@@ -3,7 +3,7 @@
 //  on SRdesk from the user's own AI. The tasks are GitHub issues;
 //  the project brain (goal, milestones, AGENTS.md, agents/<me>.md,
 //  shared skills, session notes) lives in the project repo. SRdesk
-//  (desk.siliconroshi.ai, SRDESK_URL overrides) reads and writes
+//  (crew.siliconroshi.ai; SRCREW_URL or the older SRDESK_URL overrides) reads and writes
 //  both, so nothing is kept here.
 //
 //    srlink project                       my projects
@@ -40,7 +40,7 @@ const EVERY_MS = 6 * 3600 * 1000;
 const TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.pdf': 'application/pdf', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.zip': 'application/zip' };
 const WAITING = [['decide', 'to decide'], ['review', 'to review'], ['redo', 'to redo']];
 
-const base = () => String(process.env.SRDESK_URL || 'https://desk.siliconroshi.ai').replace(/\/$/, '');
+const base = () => String(process.env.SRCREW_URL || process.env.SRDESK_URL || 'https://crew.siliconroshi.ai').replace(/\/$/, '');
 const fail = (status, error) => new Error(`SRdesk > ${status} ${error || ''}`.trimEnd());
 
 async function call(srlink, method, route, body) {
